@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 <#
 Installs the source-built Bright.Vision exporter for the current Windows user.
 Runtime selection is based on the installed Revit configuration, not year alone.

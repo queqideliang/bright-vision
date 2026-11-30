@@ -62,3 +62,5 @@
 
 # Never import old installation backups or third-party recovered code.
 /tools/bright-open-source/legal/license-provenance.json
+# Synthetic UTF-8 STEP fixture for unit tests
+!tools/bim-viewer/tests/fixtures/ifc-small-mm.ifc

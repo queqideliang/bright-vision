@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedUtc": "2026-11-30T03:22:27.228Z",
+  "generatedUtc": "2026-11-30T03:27:07.309Z",
   "repository": "queqideliang/bright-vision",
   "releases": {
     "revit": "1.15.5",
@@ -39,8 +39,8 @@
     },
     {
       "path": "tools/bim-viewer/README.md",
-      "bytes": 24779,
-      "sha256": "8f2d1116094ba7de1b6ac1dd76dc919b13b7f78d9b55ca2521d587f5df029367"
+      "bytes": 24782,
+      "sha256": "b2f9986722c341ff4676ce825ea2d8d3b43dadfc7b6adbf8ed976686f47ef064"
     },
     {
       "path": "tools/bim-viewer/ROADMAP.md",
@@ -1049,8 +1049,8 @@
     },
     {
       "path": "tools/bright-open-source/Publish-GitHubDraft.ps1",
-      "bytes": 3646,
-      "sha256": "3bf46330bf30720b6df21419871563cb980ce4b72ad6b6c19ceb777eaee570d5"
+      "bytes": 3649,
+      "sha256": "a584f55f27eae497d015d828053e83d17a67cdf45f7f58ead631ac143a597081"
     },
     {
       "path": "tools/bright-open-source/RELEASE_PLAN.md",
@@ -1159,8 +1159,8 @@
     },
     {
       "path": "tools/bright-revit-exporter/Build-Exporter.ps1",
-      "bytes": 13759,
-      "sha256": "2fadf6169baf43e2a160249136279ebba05214a104a2090305deaacc8eaa6a93"
+      "bytes": 13762,
+      "sha256": "93e88e5e65c3081edac852ad9dc2c2dcfd4dafd3888745e7e187eb0ac9f3b0de"
     },
     {
       "path": "tools/bright-revit-exporter/CIVIL_QUANTITY_ROADMAP.md",
@@ -1439,8 +1439,8 @@
     },
     {
       "path": "tools/bright-revit-exporter/RevitApp.cs",
-      "bytes": 93505,
-      "sha256": "5f6f900326fea0b105641f6397d81cb42674eb476a50c9b059ec89f56db61238"
+      "bytes": 93508,
+      "sha256": "fbb4bf196e96d55096738cd44093426cea2c339c8b80d19c3cf8d62f9e1afea1"
     },
     {
       "path": "tools/bright-revit-exporter/RevitCivilQuantityReader.cs",
@@ -2069,8 +2069,8 @@
     },
     {
       "path": "tools/bright-revit-exporter/tests/Test-ParameterReader.ps1",
-      "bytes": 3066,
-      "sha256": "32558dd18d8a408736f5c323032aed9fcf28e65186fce5b7c0b6d89ecc380356"
+      "bytes": 3069,
+      "sha256": "5c4d04fcc970f2c319be1e0a5fa281f4132812fad0554412118c42b194b8b100"
     },
     {
       "path": "tools/bright-revit-exporter/tests/Test-ParameterSharedDictionary.ps1",
@@ -2079,8 +2079,8 @@
     },
     {
       "path": "tools/bright-revit-exporter/tests/Test-PluginSupportUi.ps1",
-      "bytes": 5101,
-      "sha256": "ab686dacfb4dbb59949c615291930322a189a8c6892ebc17a3d713e794251b60"
+      "bytes": 5104,
+      "sha256": "331ce1804a548d1c3b95d471c736aa62e46ad2572588e0ac802c7dad5fdbe655"
     },
     {
       "path": "tools/bright-revit-exporter/tests/Test-PluginUpdateClient.ps1",
@@ -2184,8 +2184,8 @@
     },
     {
       "path": "tools/bright-revit-exporter/tests/host/Build-CivilWallJoinHostAcceptance.ps1",
-      "bytes": 5019,
-      "sha256": "f16648d37bc033eee9c4df4a0b150aee063ec1bc1324f33af10ef4e979c099ad"
+      "bytes": 5022,
+      "sha256": "8e2943ad3b0294ab264e80075008633ffdce13a788664b800d6fc2161ae2512d"
     },
     {
       "path": "tools/bright-revit-exporter/tests/host/Build-CivilWallPhase3HostAcceptance.ps1",
@@ -2249,13 +2249,13 @@
     },
     {
       "path": "tools/bright-revit-exporter/tests/host/Invoke-CivilWallHostAcceptance.ps1",
-      "bytes": 11801,
-      "sha256": "c83ce92aeb7d15d2109bcd9e30529d72bce4d8477648c5338afc6ad33ec810d7"
+      "bytes": 11804,
+      "sha256": "129f95f8e0de6a4b6876f5989f2163dccf31490bcbde132563e8dbb112db2dfe"
     },
     {
       "path": "tools/bright-revit-exporter/tests/host/Invoke-CivilWallJoinHostAcceptance.ps1",
-      "bytes": 8271,
-      "sha256": "e8895404ff0ff5c3ff44b8aa7945074d35f7b5d08a2c0ac2938b541a3ac50b9c"
+      "bytes": 8274,
+      "sha256": "0aefdbd8a474109b556c666392aae04f0f74106859639173d7d96b1a836b8a45"
     },
     {
       "path": "tools/bright-revit-exporter/tests/host/Invoke-CivilWallPhase3HostAcceptance.ps1",
@@ -2269,8 +2269,8 @@
     },
     {
       "path": "tools/bright-revit-exporter/tests/host/Prepare-CivilWallJoinHostAcceptance.ps1",
-      "bytes": 9671,
-      "sha256": "2fbdda9ce42831551d5ca513f023c201d25c76de08fd0cfc83c1a9b48caf8440"
+      "bytes": 9674,
+      "sha256": "056f493ecb483d6e5d0ee0fcda4dd637fc65d633ee64c7ebba1182d257663f09"
     },
     {
       "path": "tools/bright-revit-exporter/tests/host/Prepare-CivilWallPhase3HostAcceptance.ps1",
@@ -2289,8 +2289,8 @@
     },
     {
       "path": "tools/bright-revit-exporter/tests/host/Test-CivilSnapshotComparison.ps1",
-      "bytes": 4860,
-      "sha256": "4af3dff80ed2f83d9e84e910b259f9570bdfce52d0f067c7b8b58d122f0230c8"
+      "bytes": 4863,
+      "sha256": "6f1451e467558c517bafcbdd6a24295f78d9a7bdc7c3d7ec17631ea8b81b06c3"
     },
     {
       "path": "tools/bright-revit-exporter/tests/host/civil-wall-join-host-verifier.test.mjs",
@@ -2354,13 +2354,13 @@
     },
     {
       "path": "tools/bright-revit-installer/Build-BrightVisionInstaller.ps1",
-      "bytes": 12758,
-      "sha256": "7abf3b7b62aaa772764e646a1863293f29268a8be4b3ad69594baec373fb543f"
+      "bytes": 12761,
+      "sha256": "744d69b6bfbe5910edf22f2e8b3afcece3e4ecbef643125c168628ddd4048194"
     },
     {
       "path": "tools/bright-revit-installer/Collect-BrightVisionDiagnostics.ps1",
-      "bytes": 26679,
-      "sha256": "67333b9996b1662239cdb42527f8f51a62a37b2bc8ff62311395d86811c8e7d9"
+      "bytes": 26682,
+      "sha256": "f4be77e6f12b2cbc7a4570d7ca88b6f1c29606c865903f0be7d3a47e030f46f2"
     },
     {
       "path": "tools/bright-revit-installer/Invoke-BrightVisionSetup.ps1",
@@ -2374,8 +2374,8 @@
     },
     {
       "path": "tools/bright-revit-installer/Manage-BrightVisionPlugin.ps1",
-      "bytes": 38271,
-      "sha256": "6bc01e87c0622a2b2b7ecbdff78f53d1fa74ba4c9784ac288d7fa9dc5c143efb"
+      "bytes": 38274,
+      "sha256": "49b443a3860306273546301b348e0956d81acc939ec5f8e7d0fe46902454d586"
     },
     {
       "path": "tools/bright-revit-installer/README.md",
@@ -2399,8 +2399,8 @@
     },
     {
       "path": "tools/bright-revit-installer/tests/Test-BrightVisionDiagnostics.ps1",
-      "bytes": 13332,
-      "sha256": "48a6d374686237a7c5ecf45f8114a3a85c5c16be98a48932257bb3700efbf505"
+      "bytes": 13335,
+      "sha256": "06358f1dc9a6b880ddf0b45b209615966c6859ae674a83abd8de35817d4960a0"
     },
     {
       "path": "tools/bright-revit-installer/tests/Test-BrightVisionInstaller.ps1",
@@ -2409,8 +2409,8 @@
     },
     {
       "path": "tools/bright-revit-installer/tests/Test-PackagedInstaller.ps1",
-      "bytes": 9054,
-      "sha256": "1a8f7db171bb5795136bee9bb297c143a2b5232be2b21f54f1bc05bf08d0ec27"
+      "bytes": 9057,
+      "sha256": "7781b55c3becf377229893903d8c114ae05e9f3349ed98becede9e677cead263"
     },
     {
       "path": "tools/bright-revit-installer/tests/Test-RestoreBosExport.ps1",
@@ -2473,8 +2473,8 @@
     },
     {
       "path": ".gitignore",
-      "bytes": 998,
-      "sha256": "672a729b0e6c68f62feee26e61270c919e3c1dbbc24c1928055ebcde0dd142dc"
+      "bytes": 1094,
+      "sha256": "ea7a44a352d9a17d673ec24893257566ee1dfd79bbe0ece026c08ffab318efab"
     },
     {
       "path": "CONTRIBUTING.md",

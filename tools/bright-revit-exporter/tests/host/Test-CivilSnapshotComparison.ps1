@@ -1,4 +1,4 @@
-# Copyright 2026 崛亮视觉 (Bright Vision).
+﻿# Copyright 2026 崛亮视觉 (Bright Vision).
 # SPDX-License-Identifier: Apache-2.0
 
 #requires -Version 5.1

@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 <#
 Read-only local deployment diagnostics. Does not open models, load plugin code,
 change registrations, require administrator rights, or stop/start Revit.
