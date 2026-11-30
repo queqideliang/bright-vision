@@ -1,4 +1,4 @@
-// Copyright 2026 崛亮视觉 (Bright Vision). SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 BRIGHT VISION. SPDX-License-Identifier: Apache-2.0
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -50,7 +50,7 @@ internal static class CivilWallRuleTemplateFixture
         Check(first.TemplateId == "BV.Wall.ProjectGeometry" && first.MethodId == "BV.Wall.RectSolid/1" && first.AreaMethodId == "BV.Wall.AxisProjection/1", "Default BV identity and implemented methods");
         Check(first.OpeningPolicy == "verified-rect-cutout" && first.JoinPolicy == "reject-overlap", "Actual supported policy selection");
         Check(first.AbsoluteToleranceMetres3 == 1e-8 && first.RelativeTolerance == 1e-8 && first.Priorities.Count == 0, "Default keeps the old strict tolerance and no fake priority mode");
-        Check(first.Description.Contains("崛亮视觉") && first.Description.Contains("不是地区"), "BV project convention attribution");
+        Check(first.Description.Contains("BRIGHT VISION") && first.Description.Contains("不是地区"), "BV project convention attribution");
         Check(!Object.ReferenceEquals(first, second) && !Object.ReferenceEquals(first.Priorities, second.Priorities), "Default instances and lists are independent");
         first.Name = "changed"; first.Priorities.Add(new CivilWallPriority { ElementUniqueId = "A", Rank = 1 });
         Check(second.Name != "changed" && second.Priorities.Count == 0, "Mutating one default cannot change another");
@@ -114,7 +114,7 @@ internal static class CivilWallRuleTemplateFixture
         string path = Path.Combine(output, "default.bvwallrules.json"); CivilWallRuleTemplates.Save(path, first);
         byte[] initialBytes = File.ReadAllBytes(path); string json = File.ReadAllText(path, Encoding.UTF8);
         Check(!(initialBytes.Length >= 3 && initialBytes[0] == 239 && initialBytes[1] == 187 && initialBytes[2] == 191), "Saved JSON is UTF8 without BOM");
-        Check(json.Contains("崛亮视觉") && !json.Contains("NaN") && !json.Contains("Infinity"), "Saved JSON has company attribution and finite numbers");
+        Check(json.Contains("BRIGHT VISION") && !json.Contains("NaN") && !json.Contains("Infinity"), "Saved JSON has company attribution and finite numbers");
         CivilWallRuleTemplate loaded = CivilWallRuleTemplates.Load(path);
         Check(CivilWallRuleTemplates.Fingerprint(first) == CivilWallRuleTemplates.Fingerprint(loaded), "Save/load preserves every field and fingerprint");
         CivilWallRuleTemplates.Save(path, first); Check(initialBytes.SequenceEqual(File.ReadAllBytes(path)), "Identical revision can be saved idempotently");

@@ -1,5 +1,5 @@
 #requires -Version 5.1
-# Copyright 2026 崛亮视觉 (Bright Vision). SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 BRIGHT VISION. SPDX-License-Identifier: Apache-2.0
 [CmdletBinding()]
 param(
     [string]$OutputPath = '',
@@ -20,7 +20,7 @@ for ($cursor=$output; $cursor; $cursor=[IO.Path]::GetDirectoryName($cursor)) {
 }
 $framework = [IO.Path]::GetFullPath($FrameworkDirectory)
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-$sources = @('Json.cs','PackageWriter.cs','QuantitySnapshot.cs','CivilQuantityModel.cs','CivilLevelResolver.cs','RevitCivilQuantityReader.cs','CivilWallRuleTemplates.cs','CivilWallFacts.cs','CivilWallReadControl.cs','RevitWallCutoutReader.cs','RevitCivilWallReader.cs') | ForEach-Object { Join-Path $module $_ }
+$sources = @('Json.cs','PackageWriter.cs','ExportCapacityPolicy.cs','QuantitySnapshot.cs','CivilQuantityModel.cs','CivilLevelResolver.cs','RevitCivilQuantityReader.cs','CivilWallRuleTemplates.cs','CivilWallFacts.cs','CivilWallReadControl.cs','RevitWallCutoutReader.cs','RevitCivilWallReader.cs') | ForEach-Object { Join-Path $module $_ }
 $sourceHashes = @($sources | ForEach-Object { [ordered]@{ path=$_;sha256=(Get-FileHash -LiteralPath $_).Hash.ToLowerInvariant() } })
 [void][IO.Directory]::CreateDirectory($output)
 $builds = @()

@@ -1,4 +1,4 @@
-// Copyright 2026 崛亮视觉 (Bright Vision). SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 BRIGHT VISION. SPDX-License-Identifier: Apache-2.0
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -53,7 +53,7 @@ namespace BrightVision.Revit
                 rows = rows.OrderBy(row => ranks[row.UniqueId]).ToList();
             }
             draft = this.initial == null ? CivilWallJoinPlans.Create(this.binding, rows.Select(row => row.UniqueId), "墙体组件交接顺序") : CivilWallJoinPlans.Clone(this.initial);
-            Title = "BV · 墙体交接优先顺序 · 崛亮视觉"; Icon = Branding.Icon(32);
+            Title = "BV · 墙体交接优先顺序 · BRIGHT VISION"; Icon = Branding.Icon(32);
             Width = 1180; Height = 720; MinWidth = 920; MinHeight = 580; MaxHeight = Math.Max(MinHeight, SystemParameters.WorkArea.Height - 24);
             WindowStartupLocation = WindowStartupLocation.CenterOwner; ShowInTaskbar = false; Background = Brushes.White; FontSize = 12; FontFamily = new FontFamily("Microsoft YaHei UI");
             var root = new Grid { Margin = new Thickness(20,16,20,16) };
@@ -61,7 +61,7 @@ namespace BrightVision.Revit
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); Content = root;
             var header = new StackPanel();
             header.Children.Add(new TextBlock { Text = "明确交接体积的归属顺序", FontSize = 22, FontWeight = FontWeights.SemiBold });
-            header.Children.Add(new TextBlock { Text = "崛亮视觉 · Bright Vision  |  " + CivilWallJoinPlans.MethodId, Foreground = Brushes.DimGray, Margin = new Thickness(0,4,0,8) });
+            header.Children.Add(new TextBlock { Text = "BRIGHT VISION  |  " + CivilWallJoinPlans.MethodId, Foreground = Brushes.DimGray, Margin = new Thickness(0,4,0,8) });
             header.Children.Add(new TextBlock { Text = "优先级 1 保留共享交叠体积，后续墙仅扣除已分配部分。范围外依赖墙也必须参与排序；此处编辑顺序，实际扣量由完整组件计算和守恒校验决定。", TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Color.FromRgb(130,88,25)), Margin = new Thickness(0,0,0,8) });
             header.Children.Add(new TextBlock { Text = "工程 " + this.binding.DocumentScope + " · 阶段 " + this.binding.PhaseId + " · 校验视图 " + this.binding.GeometryViewUniqueId + " · 模型修订 " + this.binding.SourceRevision.ToString(CultureInfo.InvariantCulture), TextWrapping = TextWrapping.Wrap, Foreground = Brushes.DimGray });
             header.Children.Add(new TextBlock { Text = "依赖几何指纹 " + this.binding.GeometryDependencyFingerprint, FontSize = 10, TextWrapping = TextWrapping.Wrap, Foreground = Brushes.DimGray, ToolTip = this.binding.SourcePath });

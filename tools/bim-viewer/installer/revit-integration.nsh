@@ -1,6 +1,11 @@
 ; electron-builder nsis.include. Revit registration is current-user only.
 ; Both successful and deferred integration leave the viewer installation intact.
 !macro customInstall
+  ${If} $installMode == "CurrentUser"
+    WriteRegStr HKCU "Software\BrightVision\Viewer" "ExecutablePath" "$INSTDIR\BIM Model Viewer.exe"
+  ${Else}
+    WriteRegStr HKLM "Software\BrightVision\Viewer" "ExecutablePath" "$INSTDIR\BIM Model Viewer.exe"
+  ${EndIf}
   Push $R7
   Push $R8
   Push $R9
@@ -28,6 +33,17 @@
 !macroend
 
 !macro customUnInstall
+  Push $R7
+  ; Remove only this installation's discovery record. Another viewer may be newer.
+  ReadRegStr $R7 HKCU "Software\BrightVision\Viewer" "ExecutablePath"
+  ${If} $R7 == "$INSTDIR\BIM Model Viewer.exe"
+    DeleteRegValue HKCU "Software\BrightVision\Viewer" "ExecutablePath"
+  ${EndIf}
+  ReadRegStr $R7 HKLM "Software\BrightVision\Viewer" "ExecutablePath"
+  ${If} $R7 == "$INSTDIR\BIM Model Viewer.exe"
+    DeleteRegValue HKLM "Software\BrightVision\Viewer" "ExecutablePath"
+  ${EndIf}
+  Pop $R7
   ; electron-builder runs the old uninstaller during upgrades. Never remove
   ; the exporter here, including when viewer data-removal flags are supplied.
   ; Explicit exporter removal is available inside the application's tools.

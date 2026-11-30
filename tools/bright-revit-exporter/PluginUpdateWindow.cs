@@ -1,4 +1,4 @@
-// Copyright 2026 崛亮视觉 (Bright Vision). SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 BRIGHT VISION. SPDX-License-Identifier: Apache-2.0
 using System;
 using System.ComponentModel;
 using System.Globalization;
@@ -35,7 +35,7 @@ namespace BrightVision.Revit
         {
             this.currentVersion = currentVersion; this.client = client;
             PluginUpdateCore.CompareVersions(currentVersion, currentVersion);
-            Title = "崛亮视觉 · Bright Vision — 检查更新"; Width = 740; Height = 560; MinWidth = 620; MinHeight = 470;
+            Title = "BRIGHT VISION — 检查更新"; Width = 740; Height = 560; MinWidth = 620; MinHeight = 470;
             WindowStartupLocation = WindowStartupLocation.CenterOwner; Background = Brushes.White;
             var root = new Grid { Margin = new Thickness(24) };
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -43,7 +43,7 @@ namespace BrightVision.Revit
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             var head = new StackPanel();
             head.Children.Add(new TextBlock { Text = "检查插件更新", FontSize = 24, FontWeight = FontWeights.SemiBold, Foreground = Brushes.MidnightBlue });
-            head.Children.Add(new TextBlock { Text = "当前版本  " + currentVersion + "   ·   崛亮视觉 / Bright Vision", Margin = new Thickness(0, 8, 0, 16), Foreground = Brushes.DimGray });
+            head.Children.Add(new TextBlock { Text = "当前版本  " + currentVersion + "   ·   BRIGHT VISION", Margin = new Thickness(0, 8, 0, 16), Foreground = Brushes.DimGray });
             head.Children.Add(preview); root.Children.Add(head);
             var body = new StackPanel { Margin = new Thickness(0, 20, 0, 12) };
             status.Text = "准备检查官方插件版本。"; status.FontSize = 18; status.FontWeight = FontWeights.SemiBold; status.TextWrapping = TextWrapping.Wrap;

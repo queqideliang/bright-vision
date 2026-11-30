@@ -1,4 +1,4 @@
-// Copyright 2026 崛亮视觉 (Bright Vision). SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 BRIGHT VISION. SPDX-License-Identifier: Apache-2.0
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -41,7 +41,7 @@ internal static class CivilWallJoinPlanUiFixture
         Directory.CreateDirectory(output);var context=Binding(output);var sources=Participants();var contextBefore=CivilWallJoinPlans.CloneBinding(context);
         var window=new CivilWallJoinPlanWindow(context,sources);var table=Field<DataGrid>(window,"participants");var confirmation=Field<CheckBox>(window,"confirmOrder");var apply=Field<Button>(window,"applyButton");
         Check(window.Result==null&&!window.IsVisible&&window.Icon!=null,"Construction neither shows the window nor yields a confirmed plan");
-        Check(window.Title.Contains("崛亮视觉")&&window.Title.Contains("BV"),"Brand is visible in title");Check(confirmation.IsChecked!=true&&!apply.IsEnabled,"Unconfirmed initial order cannot be applied");
+        Check(window.Title.Contains("BRIGHT VISION")&&window.Title.Contains("BV"),"Brand is visible in title");Check(confirmation.IsChecked!=true&&!apply.IsEnabled,"Unconfirmed initial order cannot be applied");
         Check(Order(window).SequenceEqual(new[]{"Z","A","M"}),"Display order is the supplied order, not UID or ElementId business sorting");
         Check(!table.CanUserSortColumns&&!table.CanUserReorderColumns&&table.IsReadOnly,"No header sorting or row editing silently changes priority");
         Check(table.Items.Count==3&&((string)Property(table.Items[1],"Scope")).Contains("范围外"),"Unrequested dependency is shown as a component participant");

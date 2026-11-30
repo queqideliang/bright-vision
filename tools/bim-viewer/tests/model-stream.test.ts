@@ -31,6 +31,31 @@ test('the Unicode path extension is used only when it matches the original filen
   extra[5] ^= 1;
   assert.equal(decodeZipName(original, 0, extra), 'model.zip');
 });
+test('small local entries fetch once, validate CRC and retain bytes across the local extra boundary', async () => {
+  const name = 'test.bin';
+  for (const [length, extraLength, level] of [[0, 32, 0], [7, 48, 0], [71, 0, 0], [4111, 31, 0],
+    [38019, 65, 6], [1048593, 0, 0]] as const) {
+    const payload = Uint8Array.from({ length }, (_, i) => ((i * 17) ^ (i >>> 4)) & 255);
+    const zip = zipSync({ [name]: [payload, { level, extra: extraLength ? { 0xcafe: new Uint8Array(extraLength) } : undefined }] });
+    const reads: number[] = [];
+    const archive = new ModelArchive({ size: zip.length, slice(start: number, end: number) { return { async arrayBuffer() {
+      reads.push(end - start); return zip.slice(start, end).buffer;
+    } }; } }, MODEL_LIMITS);
+    const [entry] = await archive.inspect();
+    assert.equal(entry.crc, crc32(payload));
+    reads.length = 0;
+    const chunks = [];
+    for await (const chunk of archive.chunks(entry)) chunks.push(chunk);
+    assert.deepEqual(Buffer.concat(chunks), Buffer.from(payload));
+    if (!extraLength && length <= 256 * 1024) assert.equal(reads.length, 1);
+    if (level === 0 && length > 0) {
+      const local = new DataView(zip.buffer, zip.byteOffset);
+      const dataStart = 30 + local.getUint16(26, true) + local.getUint16(28, true);
+      zip[dataStart + Math.floor(length / 2)] ^= 0x20;
+      await assert.rejects(async () => { for await (const _ of archive.chunks(entry)) { /* validate to the end */ } }, /校验/);
+    }
+  }
+});
 test('incremental JSON preserves split UTF-8, escaped quotes, nested commas, scalars and prototype-looking keys', async () => {
   const rows = [];
   for await (const row of jsonRecords(oneByte('{"中文":{"nested":["a,b", "x\\\"y",null]},"__proto__":42}'), false, 'test')) rows.push(row);
@@ -67,7 +92,8 @@ test('a file at the 2 GB boundary is read by bounded ranges, including offsets a
   const model = await parseModelZip(file, 'boundary.zip');
   assert.equal(model.components[0]!.id, 'wall'); assert.equal(model.stats.triangles, 1);
   assert(reads.reduce((a, b) => a + b, 0) < 100_000);
-  await assert.rejects(parseModelZip({ ...file, size: size + 1 }, 'too-large.zip'), /2 GB/u);
+  await assert.rejects(parseModelZip({ ...file, size: size + 1 }, 'too-large.zip', undefined,
+    { ...MODEL_LIMITS, compressedBytes: size }), /2 GiB/u);
 });
 test('File/Blob input never calls arrayBuffer on the complete archive', async () => {
   const blob = new Blob([fixture() as Uint8Array<ArrayBuffer>]);

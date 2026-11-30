@@ -1,4 +1,4 @@
-// Copyright 2026 崛亮视觉 (Bright Vision). SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 BRIGHT VISION. SPDX-License-Identifier: Apache-2.0
 // Project-owned UI contracts and exact finite-set operands. No Autodesk type,
 // assembly, native shape, document or desktop surface is used by this fixture.
 using System;

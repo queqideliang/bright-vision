@@ -51,7 +51,10 @@ namespace BrightVision.Update
         internal const string ProductId = "BrightVision.RevitExporter";
         internal const string Owner = "queqideliang";
         internal const string Repository = "bright-vision";
-        internal const string Publisher = "崛亮视觉";
+        internal const string Publisher = "BRIGHT VISION";
+        // Pin the previous release identity without exposing it as product branding.
+        private const string LegacyPublisherSha256 = "bc39c40eb12a15ae5ad61b68fc556fbb5569bbec19a5a44a9f8e95ffdec9da13";
+        private static bool AcceptedPublisher(string value) { return value == Publisher || Hash(Utf8.GetBytes(value)) == LegacyPublisherSha256; }
         internal const string ReleasesPageUrl = "https://github.com/queqideliang/bright-vision/releases";
         internal const int MaxManifestBytes = 64 * 1024;
         internal const int MaxReleaseListBytes = 2 * 1024 * 1024;
@@ -144,7 +147,7 @@ namespace BrightVision.Update
             VerifyAssetBytes(json, release.ManifestAsset, MaxManifestBytes);
             Dictionary<string, object> value = Object(Parse(json, MaxManifestBytes));
             ExactKeys(value, "schemaVersion", "productId", "publisher", "channel", "version", "release", "installer");
-            Require(Integer(value, "schemaVersion", 2, 2) == 2 && Text(value, "productId") == ProductId && Text(value, "publisher") == Publisher, "Manifest product, publisher or schema differs from the plugin release contract.");
+            Require(Integer(value, "schemaVersion", 2, 2) == 2 && Text(value, "productId") == ProductId && AcceptedPublisher(Text(value, "publisher")), "Manifest product, publisher or schema differs from the plugin release contract.");
             Require(Text(value, "version") == release.Version && Text(value, "channel") == release.Channel, "Manifest version or channel differs from its GitHub release.");
             Dictionary<string, object> identity = Object(Field(value, "release"));
             ExactKeys(identity, "owner", "repository", "tag", "url");

@@ -1,11 +1,12 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Threading;
+using BrightVision.Export;
 using Autodesk.Revit.DB;
 using Forms = System.Windows.Forms;
 using RevitView = Autodesk.Revit.DB.View;
@@ -18,29 +19,24 @@ namespace BrightVision.Revit
 {
     internal static class ExportOptionsDialog
     {
-        internal static ExportOptions Show(UIDocument document)
+        internal static ExportOptions Show(UIDocument document, IntPtr ownerHandle)
         {
             List<View3D> views = new List<View3D>();
-            List<RevitView> views2D = new List<RevitView>();
-            foreach (RevitView view in new FilteredElementCollector(document.Document).OfClass(typeof(RevitView)))
+            foreach (View3D view in new FilteredElementCollector(document.Document).OfClass(typeof(View3D)))
             {
                 if (view.IsTemplate) continue;
-                View3D view3D = view as View3D;
-                if (view3D != null) views.Add(view3D);
-                else if (CanExport2D(view)) views2D.Add(view);
+                views.Add(view);
             }
             views.Sort(delegate(View3D a, View3D b) { return StringComparer.CurrentCultureIgnoreCase.Compare(a.Name, b.Name); });
-            views2D.Sort(delegate(RevitView a, RevitView b) { return StringComparer.CurrentCultureIgnoreCase.Compare(a.Name, b.Name); });
             if (views.Count == 0)
             {
                 TaskDialog.Show("BV 导出", "工程中没有可导出的非模板三维视图。请先创建三维视图。");
                 return null;
             }
-            OptionsWindow window = new OptionsWindow(document, views, views2D);
+            OptionsWindow window = new OptionsWindow(document, views, null);
             try
             {
-                IntPtr owner = Process.GetCurrentProcess().MainWindowHandle;
-                if (owner != IntPtr.Zero) new WindowInteropHelper(window).Owner = owner;
+                if (ownerHandle != IntPtr.Zero) new WindowInteropHelper(window).Owner = ownerHandle;
             }
             catch (InvalidOperationException) { }
             return window.ShowDialog() == true ? window.Options : null;
@@ -62,6 +58,8 @@ namespace BrightVision.Revit
             private readonly TextBox modelName = new TextBox();
             private readonly TextBox outputFolder = new TextBox();
             private readonly ComboBox viewPicker = new ComboBox();
+            private readonly CheckBox fullEngineeringProperties = new CheckBox();
+            private readonly CheckBox exportScv = new CheckBox();
             private readonly CheckBox textures = new CheckBox();
             private readonly CheckBox systems = new CheckBox();
             private readonly CheckBox spaces = new CheckBox();
@@ -69,17 +67,35 @@ namespace BrightVision.Revit
             private readonly CheckBox cad = new CheckBox();
             private readonly CheckBox grids = new CheckBox();
             private readonly CheckBox drawings = new CheckBox();
+            private readonly CheckBox fastCompression = new CheckBox();
+            private readonly CheckBox optimizeMeshes = new CheckBox();
+            private readonly CheckBox reuseInstances = new CheckBox();
+            private readonly CheckBox binaryGeometry = new CheckBox();
+            private readonly ComboBox tessellation = new ComboBox();
+            private readonly ComboBox capacityPicker = new ComboBox();
+            private static readonly long[] CapacityGiB = { 4, 8, 16, 32, 64, 128 };
             private readonly TextBlock drawingSummary = new TextBlock();
             private readonly TextBlock targetSummary = new TextBlock();
+            private readonly TextBlock forecastTitle = new TextBlock();
+            private readonly TextBlock forecastDetail = new TextBlock();
+            private readonly Dictionary<string, RevitForecastProbe> forecastProbes = new Dictionary<string, RevitForecastProbe>();
+            private readonly IList<ExportForecastSample> forecastHistory;
+            private bool forecastInitialized, forecastClosed, forecastRecount;
+            private int forecastRevision;
             private readonly Button drawingSelect = new Button();
-            private readonly List<RevitView> available2D;
+            private List<RevitView> available2D;
+            private readonly Document sourceDocument;
             private readonly List<ElementId> selected2D = new List<ElementId>();
             private readonly List<View3D> available3D;
             internal ExportOptions Options { get; private set; }
 
             internal OptionsWindow(UIDocument document, List<View3D> views, List<RevitView> views2D)
+                : this(document, views, views2D, ExportForecastHistory.DefaultPath) { }
+
+            internal OptionsWindow(UIDocument document, List<View3D> views, List<RevitView> views2D, string historyPath)
             {
-                available3D = views; available2D = views2D;
+                available3D = views; available2D = views2D; sourceDocument = document.Document;
+                forecastHistory = ExportForecastHistory.Load(historyPath);
                 Title = "BV 导出"; Icon = Branding.Icon(32);
                 Width = 770; Height = 830; MinWidth = 650; MinHeight = 530;
                 MaxHeight = Math.Max(530, SystemParameters.WorkArea.Height - 24);
@@ -87,10 +103,11 @@ namespace BrightVision.Revit
                 Background = Brushes.White;
                 Foreground = ColorBrush(32, 47, 67);
                 FontFamily = new FontFamily("Microsoft YaHei UI"); FontSize = 12;
-                ShowInTaskbar = false;
+                ShowInTaskbar = true;
 
                 Grid layout = new Grid { Background = Brushes.White };
                 layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(76) });
+                layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
                 layout.RowDefinitions.Add(new RowDefinition());
                 layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(66) });
                 Content = layout;
@@ -100,12 +117,26 @@ namespace BrightVision.Revit
                 headerRow.Children.Add(new System.Windows.Controls.Image { Source = Branding.Icon(32), Width = 38, Height = 38, Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center });
                 StackPanel headerText = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
                 headerText.Children.Add(new TextBlock { Text = "BV · 模型导出", Foreground = Brushes.White, FontSize = 19, FontWeight = FontWeights.SemiBold });
-                headerText.Children.Add(new TextBlock { Text = "bright vision", Foreground = ColorBrush(77, 221, 190), FontSize = 12, Margin = new Thickness(0, 2, 0, 0) });
+                headerText.Children.Add(new TextBlock { Text = "BRIGHT VISION", Foreground = ColorBrush(77, 221, 190), FontSize = 12, Margin = new Thickness(0, 2, 0, 0) });
                 headerRow.Children.Add(headerText); header.Child = headerRow; layout.Children.Add(header);
+
+                Border forecastPanel = new Border { Background = ColorBrush(237, 247, 244), Padding = new Thickness(22, 10, 22, 10) };
+                DockPanel forecastRow = new DockPanel(); forecastPanel.Child = forecastRow;
+                Button refreshForecast = new Button { Content = "重新估算", Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top };
+                refreshForecast.Click += delegate { QueueForecast(true); };
+                DockPanel.SetDock(refreshForecast, Dock.Right); forecastRow.Children.Add(refreshForecast);
+                StackPanel forecastText = new StackPanel(); forecastRow.Children.Add(forecastText);
+                forecastTitle.Text = "预计导出时间：正在统计所选视图…"; forecastTitle.FontSize = 15;
+                forecastTitle.FontWeight = FontWeights.SemiBold; forecastTitle.TextWrapping = TextWrapping.Wrap;
+                forecastDetail.Text = "按候选构件、图纸和格式估算；实际耗时受构件复杂度与磁盘速度影响。";
+                forecastDetail.TextWrapping = TextWrapping.Wrap; forecastDetail.FontSize = 11; forecastDetail.Margin = new Thickness(0, 4, 0, 0);
+                forecastDetail.Foreground = ColorBrush(82, 103, 114);
+                forecastText.Children.Add(forecastTitle); forecastText.Children.Add(forecastDetail);
+                Grid.SetRow(forecastPanel, 1); layout.Children.Add(forecastPanel);
 
                 StackPanel body = new StackPanel { Margin = new Thickness(22, 16, 22, 16) };
                 ScrollViewer scroll = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-                Grid.SetRow(scroll, 1); layout.Children.Add(scroll);
+                Grid.SetRow(scroll, 2); layout.Children.Add(scroll);
 
                 body.Children.Add(Label("模型名称"));
                 modelName.Text = SafeInitialName(document.Document.Title);
@@ -121,27 +152,58 @@ namespace BrightVision.Revit
                 viewPicker.SelectedIndex = selected;
                 body.Children.Add(viewPicker);
                 body.Children.Add(new TextBlock { Text = "按所选视图的可见范围导出，不修改当前视图。", Foreground = ColorBrush(102, 117, 134), Margin = new Thickness(0, 5, 0, 0) });
+                body.Children.Add(Label("构件属性", 14));
+                fullEngineeringProperties.Content = "导出完整工程属性与工程量（高级）";
+                fullEngineeringProperties.IsChecked = ExportOptions.DefaultDialogFullEngineeringProperties;
+                body.Children.Add(fullEngineeringProperties);
+                body.Children.Add(new TextBlock { Text = "默认导出 Revit 属性面板可见的参数。勾选后额外读取完整原生参数，并单独记录每个构件的长度、面积和体积。已读取的数值均保留原始精度。",
+                    TextWrapping = TextWrapping.Wrap, Foreground = ColorBrush(102, 117, 134), Margin = new Thickness(0, 5, 0, 0) });
+                body.Children.Add(Label("导出格式", 14));
+                exportScv.Content = "同时导出 SCV（三维与属性）"; exportScv.IsChecked = false; body.Children.Add(exportScv);
+                body.Children.Add(new TextBlock { Text = "始终保留 BV ZIP；勾选后在同一文件夹生成同名 .scv，不覆盖已有 SCV。二维 DWG 附件保留在 BV ZIP 中。",
+                    TextWrapping = TextWrapping.Wrap, Foreground = ColorBrush(102, 117, 134), Margin = new Thickness(0, 5, 0, 0) });
+                body.Children.Add(new TextBlock { Text = "SCV 当前输出上限 512 MiB，转换内存预算 4 GiB，并按可用内存检查；超过限制或取消转换时仍保留已导出的 BV ZIP。",
+                    TextWrapping = TextWrapping.Wrap, Foreground = ColorBrush(102, 117, 134), Margin = new Thickness(0, 5, 0, 0) });
+                body.Children.Add(Label("导出速度与网格", 14));
+                tessellation.Items.Add("跟随 Revit（保留当前细分方式）");
+                tessellation.Items.Add("标准细分（8）");
+                tessellation.Items.Add("快速细分（4，曲面可能更粗）");
+                tessellation.SelectedIndex = 0; tessellation.MinHeight = 30; body.Children.Add(tessellation);
+                Border optimizationBorder = new Border { BorderBrush = ColorBrush(216, 224, 232), BorderThickness = new Thickness(1), Margin = new Thickness(0, 8, 0, 0) };
+                StackPanel optimizationRows = new StackPanel(); optimizationBorder.Child = optimizationRows; body.Children.Add(optimizationBorder);
+                AddOption(optimizationRows, optimizeMeshes, "优化曲面网格", "按 Revit 显示三角化减少曲面细分，贴图面保留原网格。", true, true);
+                AddOption(optimizationRows, reuseInstances, "预分析重复实例（实验）", "额外扫描一遍模型，再跳过可复用实例；可能增加总耗时，默认关闭。", false, true);
+                AddOption(optimizationRows, binaryGeometry, "二进制几何", "适用于当前 BV 网页版和桌面版。交付旧查看器时请取消勾选，导出兼容的 JSON 几何。", true, true);
+                fastCompression.Content = "快速压缩（减少压缩等待，ZIP 可能更大）";
+                fastCompression.IsChecked = true; fastCompression.Margin = new Thickness(0, 8, 0, 0); body.Children.Add(fastCompression);
+                body.Children.Add(Label("单个 ZIP 容量上限", 12));
+                ExportCapacityPolicy automaticCapacity = ExportCapacityPolicy.Create();
+                capacityPicker.Items.Add("自动（本机 " + ExportCapacityPolicy.DisplayBytes(automaticCapacity.MaximumZipBytes) + (automaticCapacity.HardwareFallback ? "，未能读取内存" : "") + "）");
+                foreach (long gib in CapacityGiB) capacityPicker.Items.Add(gib + " GiB");
+                capacityPicker.SelectedIndex = 0; capacityPicker.MinHeight = 30; body.Children.Add(capacityPicker);
+                body.Children.Add(new TextBlock { Text = "自动按物理内存选择；可手动提高。导出时持续检查磁盘空间并保留 1 GiB 余量。", TextWrapping = TextWrapping.Wrap, Foreground = ColorBrush(102, 117, 134), Margin = new Thickness(0, 5, 0, 0) });
+                body.Children.Add(new TextBlock { Text = "关闭曲面优化时保留所选细分方式的原网格；开启时减少可优化面的显示网格细分，原生工程量不变。小网格仍会合并并精确复用重复顶点。大模型可取消快速压缩，以减小 ZIP；特大合模仍可分视图导出。", TextWrapping = TextWrapping.Wrap, Foreground = ColorBrush(102, 117, 134), Margin = new Thickness(0, 5, 0, 0) });
                 body.Children.Add(Label("导出内容", 18));
                 Border optionBorder = new Border { BorderBrush = ColorBrush(216, 224, 232), BorderThickness = new Thickness(1) };
                 StackPanel rows = new StackPanel(); optionBorder.Child = rows; body.Children.Add(optionBorder);
                 AddOption(rows, new CheckBox(), "几何信息", "所选视图中可见构件的三角网格", true, false);
-                AddOption(rows, new CheckBox(), "构件信息", "构件标识、实例与类型参数、楼层关系", true, false);
+                AddOption(rows, new CheckBox(), "构件信息", "构件标识、类别与楼层关系", true, false);
                 AddOption(rows, textures, "贴图纹理", "本地漫反射贴图；缺失贴图会列入导出提示", true, true);
                 AddOption(rows, systems, "系统树", "按 Revit 机电系统及其构件成员组织", true, true);
                 AddOption(rows, spaces, "空间树", "房间 / 空间及 Revit 已提供的构件归属", true, true);
                 AddOption(rows, disciplines, "专业树", "根据构件类别整理专业分组", true, true);
                 AddOption(rows, cad, "CAD 几何", "所选视图中可见的 CAD 网格；不打包原 DWG", true, true);
                 AddOption(rows, grids, "轴网", "轴线名称与曲线数据", false, true);
-                AddOption(rows, drawings, "二维视图（DWG）", "仅打包手动选择的视图；查看器暂不显示 DWG", false, views2D.Count > 0);
+                AddOption(rows, drawings, "同时导出二维图纸（DWG）", "勾选后生成所选二维视图的 DWG 附件，可解压后在 CAD 软件中打开。", false, views2D == null || views2D.Count > 0);
                 DockPanel drawingRow = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
-                drawingSelect.Content = "选择二维视图…"; drawingSelect.Padding = new Thickness(12, 5, 12, 5); drawingSelect.IsEnabled = false;
+                drawingSelect.Content = "选择二维图纸…"; drawingSelect.Padding = new Thickness(12, 5, 12, 5); drawingSelect.IsEnabled = false;
                 drawingSelect.Click += SelectDrawings;
                 DockPanel.SetDock(drawingSelect, Dock.Right); drawingRow.Children.Add(drawingSelect);
-                drawingSummary.Text = views2D.Count == 0 ? "当前工程没有可导出的二维视图。" : "尚未选择二维视图";
+                drawingSummary.Text = views2D != null && views2D.Count == 0 ? "当前工程没有可导出的二维视图。" : "图纸导出已关闭";
                 drawingSummary.VerticalAlignment = VerticalAlignment.Center; drawingSummary.Foreground = ColorBrush(102, 117, 134);
                 drawingRow.Children.Add(drawingSummary); body.Children.Add(drawingRow);
-                drawings.Checked += delegate { drawingSelect.IsEnabled = true; };
-                drawings.Unchecked += delegate { drawingSelect.IsEnabled = false; };
+                drawings.Checked += delegate { drawingSelect.IsEnabled = true; UpdateDrawingSummary(); };
+                drawings.Unchecked += delegate { drawingSelect.IsEnabled = false; UpdateDrawingSummary(); };
 
                 body.Children.Add(Label("导出文件夹", 18));
                 Grid folderRow = new Grid(); folderRow.ColumnDefinitions.Add(new ColumnDefinition()); folderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -151,15 +213,24 @@ namespace BrightVision.Revit
                 browse.Click += BrowseFolder; Grid.SetColumn(browse, 1); folderRow.Children.Add(browse); body.Children.Add(folderRow);
                 targetSummary.TextWrapping = TextWrapping.Wrap; targetSummary.Foreground = ColorBrush(102, 117, 134); targetSummary.Margin = new Thickness(0, 7, 0, 0);
                 body.Children.Add(targetSummary);
-                modelName.TextChanged += delegate { UpdateTarget(); }; outputFolder.TextChanged += delegate { UpdateTarget(); }; UpdateTarget();
+                modelName.TextChanged += delegate { UpdateTarget(); }; outputFolder.TextChanged += delegate { UpdateTarget(); };
+                exportScv.Checked += delegate { UpdateTarget(); }; exportScv.Unchecked += delegate { UpdateTarget(); }; UpdateTarget();
 
                 Border footer = new Border { Background = ColorBrush(245, 247, 250), BorderBrush = ColorBrush(225, 231, 237), BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(22, 13, 22, 13) };
-                DockPanel footerRow = new DockPanel(); footer.Child = footerRow; Grid.SetRow(footer, 2); layout.Children.Add(footer);
+                DockPanel footerRow = new DockPanel(); footer.Child = footerRow; Grid.SetRow(footer, 3); layout.Children.Add(footer);
                 StackPanel buttons = new StackPanel { Orientation = Orientation.Horizontal };
                 Button cancel = new Button { Content = "取消", Width = 82, Height = 32, IsCancel = true, Margin = new Thickness(0, 0, 10, 0) };
-                Button export = new Button { Content = "导出 ZIP", Width = 100, Height = 32, IsDefault = true, Background = ColorBrush(36, 104, 184), Foreground = Brushes.White, BorderBrush = ColorBrush(36, 104, 184) };
+                Button export = new Button { Content = "开始导出", Width = 100, Height = 32, IsDefault = true, Background = ColorBrush(36, 104, 184), Foreground = Brushes.White, BorderBrush = ColorBrush(36, 104, 184) };
                 export.Click += Confirm; buttons.Children.Add(cancel); buttons.Children.Add(export); DockPanel.SetDock(buttons, Dock.Right); footerRow.Children.Add(buttons);
                 footerRow.Children.Add(new TextBlock { Text = "完成后显示源 RVT 与导出 ZIP 体积", VerticalAlignment = VerticalAlignment.Center, Foreground = ColorBrush(102, 117, 134) });
+                foreach (CheckBox option in new[] { fullEngineeringProperties, exportScv, textures, systems, spaces, disciplines, cad, grids, drawings, fastCompression, optimizeMeshes, reuseInstances, binaryGeometry })
+                { option.Checked += delegate { QueueForecast(false); }; option.Unchecked += delegate { QueueForecast(false); }; }
+                viewPicker.SelectionChanged += delegate { QueueForecast(false); };
+                tessellation.SelectionChanged += delegate { QueueForecast(false); };
+                capacityPicker.SelectionChanged += delegate { QueueForecast(false); };
+                forecastInitialized = true;
+                Loaded += delegate { QueueForecast(false); };
+                Closed += delegate { forecastClosed = true; forecastRevision++; };
             }
 
             private void Confirm(object sender, RoutedEventArgs e)
@@ -175,13 +246,76 @@ namespace BrightVision.Revit
                 if (viewPicker.SelectedIndex < 0 || viewPicker.SelectedIndex >= available3D.Count) { ShowError("请选择要导出的三维视图。"); return; }
                 if (drawings.IsChecked == true && selected2D.Count == 0) { ShowError("已勾选二维视图，请先选择要打包的视图。"); return; }
                 string output = Path.Combine(directory, name + ".zip");
+                string scvOutput = Path.ChangeExtension(output, ".scv");
+                if (exportScv.IsChecked == true && (File.Exists(scvOutput) || Directory.Exists(scvOutput)))
+                { ShowError("SCV 目标已存在，请更改模型名称或导出文件夹。已有 SCV 不会被覆盖：\n" + scvOutput); return; }
                 if (File.Exists(output) && MessageBox.Show(this, "目标文件已存在，导出成功后将替换：\n" + output, "BV 导出", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
-                Options = new ExportOptions { ModelName = name, OutputPath = output, View = available3D[viewPicker.SelectedIndex],
+                Options = ReadOptions(name, output);
+                AttachForecast(Options, false);
+                DialogResult = true;
+            }
+
+            private ExportOptions ReadOptions(string name, string output)
+            {
+                return new ExportOptions { ModelName = name, OutputPath = output, View = available3D[viewPicker.SelectedIndex],
+                    FullEngineeringProperties = fullEngineeringProperties.IsChecked == true,
+                    ExportScv = exportScv.IsChecked == true,
                     IncludeTextures = textures.IsChecked == true, IncludeSystemTree = systems.IsChecked == true,
                     IncludeSpaceTree = spaces.IsChecked == true, IncludeDisciplineTree = disciplines.IsChecked == true,
                     IncludeCadLinks = cad.IsChecked == true, IncludeGrids = grids.IsChecked == true, Include2DViews = drawings.IsChecked == true,
+                    FastCompression = fastCompression.IsChecked == true, TessellationLevel = tessellation.SelectedIndex == 1 ? (int?)8 : tessellation.SelectedIndex == 2 ? (int?)4 : null,
+                    OptimizeMeshes = optimizeMeshes.IsChecked == true, ReuseInstances = reuseInstances.IsChecked == true,
+                    BinaryGeometry = binaryGeometry.IsChecked == true,
+                    MaximumZipBytes = capacityPicker.SelectedIndex <= 0 ? (long?)null : CapacityGiB[capacityPicker.SelectedIndex - 1] * ExportCapacityPolicy.GiB,
                     Views2D = new List<ElementId>(selected2D) };
-                DialogResult = true;
+            }
+
+            private void QueueForecast(bool recount)
+            {
+                if (!forecastInitialized || forecastClosed) return;
+                forecastRecount |= recount;
+                int revision = ++forecastRevision;
+                forecastTitle.Text = "预计导出时间：正在估算…";
+                // This dispatcher belongs to the modal Revit command thread.
+                // Revit objects never enter the independent progress-window STA.
+                Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate {
+                    if (forecastClosed || revision != forecastRevision) return;
+                    bool refresh = forecastRecount; forecastRecount = false;
+                    RefreshForecast(refresh);
+                }));
+            }
+
+            private RevitForecastProbe AttachForecast(ExportOptions options, bool recount)
+            {
+                try
+                {
+                    string key = options.View.Id.ToString();
+                    RevitForecastProbe probe;
+                    if (recount || !forecastProbes.TryGetValue(key, out probe))
+                    { probe = RevitExportForecast.Capture(sourceDocument, options.View); forecastProbes[key] = probe; }
+                    options.ForecastRequest = RevitExportForecast.CreateRequest(sourceDocument, options, probe);
+                    options.ForecastEstimate = ExportForecast.Calculate(options.ForecastRequest, forecastHistory);
+                    return probe;
+                }
+                catch (Exception error)
+                {
+                    options.ForecastEstimate = ExportForecast.Unavailable("预估读取失败（" + error.GetType().Name + "）："
+                        + error.Message + " 可重新估算。");
+                    return null;
+                }
+            }
+
+            private void RefreshForecast(bool recount)
+            {
+                if (forecastClosed || viewPicker.SelectedIndex < 0 || viewPicker.SelectedIndex >= available3D.Count) return;
+                ExportOptions options = ReadOptions(null, null);
+                RevitForecastProbe probe = AttachForecast(options, recount);
+                ExportForecastEstimate estimate = options.ForecastEstimate;
+                forecastTitle.Text = estimate != null && estimate.IsAvailable ? "预计导出时间：" + estimate.RangeText : "预计导出时间：暂时无法估算";
+                forecastDetail.Text = (probe == null ? "无法读取预估信息，仍可继续导出。" : probe.Summary)
+                    + " · DWG " + (options.Include2DViews ? options.Views2D.Count : 0) + " 张"
+                    + (options.ExportScv ? " · 含 SCV 转换" : " · BV ZIP")
+                    + "\n" + (estimate == null ? "可点击“重新估算”重试。" : estimate.BasisText);
             }
 
             private void ShowError(string message) { MessageBox.Show(this, message, "BV 导出", MessageBoxButton.OK, MessageBoxImage.Information); }
@@ -195,10 +329,42 @@ namespace BrightVision.Revit
                     if (dialog.ShowDialog(new DialogOwner(new WindowInteropHelper(this).Handle)) == Forms.DialogResult.OK) outputFolder.Text = dialog.SelectedPath;
                 }
             }
-            private void UpdateTarget() { targetSummary.Text = "保存为：" + outputFolder.Text.TrimEnd('\\', '/') + Path.DirectorySeparatorChar + modelName.Text + (modelName.Text.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ? "" : ".zip"); }
+            private void UpdateTarget()
+            {
+                string name = modelName.Text.Trim();
+                if (name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) name = name.Substring(0, name.Length - 4);
+                string stem = outputFolder.Text.Trim().TrimEnd('\\', '/') + Path.DirectorySeparatorChar + name;
+                targetSummary.Text = "BV ZIP：" + stem + ".zip" + (exportScv.IsChecked == true ? "\nSCV：" + stem + ".scv" : "");
+            }
+
+            private void UpdateDrawingSummary()
+            {
+                drawingSummary.Text = drawings.IsChecked != true ? "图纸导出已关闭"
+                    : selected2D.Count == 0 ? "请选择要生成的二维图纸" : "将生成 " + selected2D.Count + " 个二维视图的 DWG 附件";
+                QueueForecast(false);
+            }
+
+            private void LoadDrawingViews()
+            {
+                if (available2D != null) return;
+                List<RevitView> candidates = new List<RevitView>();
+                foreach (RevitView view in new FilteredElementCollector(sourceDocument).OfClass(typeof(RevitView)))
+                    if (!(view is View3D) && !view.IsTemplate && CanExport2D(view)) candidates.Add(view);
+                candidates.Sort(delegate(RevitView a, RevitView b) { return StringComparer.CurrentCultureIgnoreCase.Compare(a.Name, b.Name); });
+                available2D = candidates;
+            }
 
             private void SelectDrawings(object sender, RoutedEventArgs e)
             {
+                if (drawings.IsChecked != true) return;
+                try { LoadDrawingViews(); }
+                catch (Exception error) { ShowError("无法读取二维视图：" + error.Message); return; }
+                if (available2D.Count == 0)
+                {
+                    drawings.IsChecked = false; drawings.IsEnabled = false;
+                    drawingSummary.Text = "当前工程没有可导出的二维视图。";
+                    return;
+                }
                 Window picker = new Window { Title = "BV · 选择二维视图", Icon = Branding.Icon(32), Owner = this, Width = 530, Height = Math.Min(570, MaxHeight), MinHeight = 300,
                     WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false, FontFamily = FontFamily, FontSize = 12, Background = Brushes.White };
                 Grid grid = new Grid { Margin = new Thickness(16) };
@@ -219,7 +385,7 @@ namespace BrightVision.Revit
                 {
                     selected2D.Clear();
                     for (int i = 0; i < checks.Count; i++) if (checks[i].IsChecked == true) selected2D.Add(available2D[i].Id);
-                    drawingSummary.Text = "已选择 " + selected2D.Count + " 个二维视图";
+                    UpdateDrawingSummary();
                 }
             }
         }

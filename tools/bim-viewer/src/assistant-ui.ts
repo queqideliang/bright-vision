@@ -3,6 +3,7 @@ import {
   type AssistantContext, type AssistantLanguage, type AssistantReply, type AssistantScope,
 } from './model-assistant.ts';
 import type { BimModel } from './model.ts';
+import { OnlineModelQuestion, workbenchLoginPath } from './assistant-online.ts';
 import './assistant-ui.css';
 
 export interface AssistantPanelOptions {
@@ -52,6 +53,7 @@ export class AssistantPanel {
   private readonly help = element('details', undefined, 'assistant-help');
   private readonly helpSummary = element('summary');
   private readonly helpText = element('p', undefined, 'tool-note');
+  private readonly online?: OnlineModelQuestion;
   private lastModel: BimModel | null;
   private lastLanguage: AssistantLanguage;
   private answer: AssistantReply | null = null;
@@ -74,7 +76,22 @@ export class AssistantPanel {
     this.question.rows = 3; this.question.maxLength = ASSISTANT_LIMITS.question;
     this.question.autocomplete = 'off'; this.question.spellcheck = false;
     this.submit.type = 'submit';
-    form.append(this.scopeLabel, this.questionLabel, this.question, this.submit);
+    form.append(this.scopeLabel, this.questionLabel, this.question);
+    const loginPath = workbenchLoginPath();
+    if (loginPath) {
+      this.online = new OnlineModelQuestion({
+        ...options, getScope: () => this.scope.value as AssistantScope, getQuestion: () => this.question.value,
+        onStart: () => { this.clear(); this.render(); },
+      }, loginPath);
+      this.question.maxLength = 1000;
+      this.submit.className = 'quiet';
+      const actions = element('div', undefined, 'assistant-query-actions');
+      actions.append(this.submit, this.online.send);
+      form.append(this.online.disclosure, actions);
+      this.question.addEventListener('input', () => { this.online!.reset(); this.online!.refresh(); }, { signal: this.events.signal });
+    } else {
+      form.append(this.submit);
+    }
     for (const [value, source] of [['summary', '模型概览'], ['categories', '类别数量'], ['levels', '楼层分布'], ['properties', '所选属性'], ['missing', '缺失项检查'], ['quantities', '原始量汇总']]) {
       const button = element('button', undefined, 'quiet'); button.type = 'button'; button.dataset.assistantQuery = value;
       button.addEventListener('click', () => { this.question.value = this.t(source!); this.runQuery(); }, { signal: this.events.signal });
@@ -84,6 +101,7 @@ export class AssistantPanel {
     this.result.append(this.resultTitle, this.summary, this.evidence, this.notes);
     this.help.append(this.helpSummary, this.helpText);
     this.root.replaceChildren(this.status, this.intro, form, this.shortcuts, this.result, this.help);
+    if (this.online) form.after(this.online.result);
     form.addEventListener('submit', event => { event.preventDefault(); this.runQuery(); }, { signal: this.events.signal });
     this.scope.addEventListener('change', () => { this.clear('当前模型或范围已变化，请重新查询。'); this.refresh(); }, { signal: this.events.signal });
     // Listen only on our textarea, with no global keyboard shortcuts or mouse capture.
@@ -135,6 +153,13 @@ export class AssistantPanel {
     for (const [index, label] of ['当前筛选', '全部模型', '当前选择'].entries()) this.scope.options[index]!.textContent = this.t(label);
     this.questionLabel.textContent = this.t('输入模型查询'); this.question.placeholder = this.t('例如：类别数量；查找：墙；缺少参数：防火等级');
     this.submit.textContent = this.t('查询');
+    if (this.online) {
+      this.status.textContent = language === 'zh' ? '模型问答' : 'Model questions';
+      this.intro.textContent = language === 'zh' ? '输入自然语言问题可获得 AI 回答，也可使用下方本机查询。' : 'Ask AI about the model, or use a local query below.';
+      this.question.placeholder = language === 'zh' ? '例如：一层有多少面墙？' : 'For example: how many walls are on Level 1?';
+      this.submit.textContent = language === 'zh' ? '本机查询' : 'Local query';
+      this.online.refresh();
+    }
     this.helpSummary.textContent = this.t('支持的查询');
     this.helpText.textContent = this.t('支持：模型概览、类别数量、楼层分布、所选属性、缺失项检查、原始量汇总；查找：关键词；缺少参数：参数名。');
     this.submit.disabled = !context.model || (this.scope.value === 'filtered' && context.filtering);
@@ -145,6 +170,7 @@ export class AssistantPanel {
 
   private runQuery(): void {
     if (this.destroyed) return;
+    this.online?.reset();
     this.refresh();
     const context = this.options.getContext();
     try {
@@ -192,6 +218,7 @@ export class AssistantPanel {
 
   destroy(): void {
     if (this.destroyed) return;
+    this.online?.reset();
     this.destroyed = true; this.events.abort(); this.resultEvents.abort(); this.engine.reset(); this.clear(); this.lastModel = null; this.root.replaceChildren();
   }
 }

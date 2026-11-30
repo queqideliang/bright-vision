@@ -214,6 +214,7 @@ namespace BrightVision.Revit
                 Category = element.Category == null ? "未分类" : element.Category.Name,
                 Family = type == null ? String.Empty : type.FamilyName,
                 TypeName = type == null ? String.Empty : type.Name,
+                TypeId = type == null ? String.Empty : Id(type.Id), TypeUniqueId = type == null ? String.Empty : type.UniqueId,
                 PhaseStatus = status.ToString(), DesignOptionName = option == null ? "主模型" : option.Name,
                 Length = NotApplicable("m"), Area = NotApplicable("m2"), Volume = NotApplicable("m3")
             };

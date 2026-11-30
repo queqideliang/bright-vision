@@ -1,8 +1,10 @@
-# BV / 崛亮视觉 · Bright Vision Revit 插件安装器
+# BV / BRIGHT VISION Revit 插件安装器
 
-**版本范围说明：** 此公开源码包含 BV 1.11 的检查更新与功能介绍／使用指南入口；安装和功能入门见 [插件使用说明](../bright-revit-exporter/USER_GUIDE.md)。下文 1.10、1.9、1.8 的本机部署、发布状态及实机证据保留其历史语境，不作为 1.11 当前线上状态或本版实机通过结论。本次发布情况以 [1.11 发行页](https://github.com/queqideliang/bright-vision/releases/tag/revit-v1.11.0) 为准。
+当前安装器源码面向 **BV 1.15.0 性能预览候选**，包含 Revit 2015—2026 共 14 个年份／运行时目标。候选增加曲面网格优化、重复实例预分析与复用、跨文档缓存修复和完成窗口“打开模型”；保留原数量、调用和帮助功能。本机仍安装 BV 1.14.1 / 查看器 0.9.1，新候选尚未安装或公开发布。当前阶段为 CLI 构建、离线夹具和隔离安装管理验证，Revit 原生速度与大模型一致性仍待验收。分项证据见 性能预览说明（本机验证资料，不随源码公开）。
 
-当前安装器源码面向 **BV 1.11.0 开发预览**：在 BV → bright vision 面板增加“检查更新”和“功能介绍／使用指南”。功能介绍内置离线正文；检查更新只访问官方 GitHub，不读取或上传模型。先检查版本、下载并校验安装包，再由使用者点击打开安装器；必须保存工程并退出全部 Revit，完成安装后重开生效。
+## 1.11 历史记录
+
+BV 1.11.0 开发预览在 BV → BRIGHT VISION 面板增加“检查更新”和“功能介绍／使用指南”。功能介绍内置离线正文；检查更新只访问官方 GitHub，不读取或上传模型。先检查版本、下载并校验安装包，再由使用者点击打开安装器；必须保存工程并退出全部 Revit，完成安装后重开生效。
 
 首次获得这两个入口需手工安装 1.11 一次；旧 1.10／1.8 不会自动长出入口。下载与发布状态以 [官方 Release](https://github.com/queqideliang/bright-vision/releases) 为准，功能教程见插件内帮助及 [源码使用指南](https://github.com/queqideliang/bright-vision/blob/revit-v1.11.0/tools/bright-revit-exporter/USER_GUIDE.md)。当前属于开发预览，默认可检查预览版本，取消勾选后只检查稳定版；尚无稳定版时会明确说明。
 
@@ -14,7 +16,7 @@
 
 上一批 **BV 1.9.0 开发版**增加默认自有项目几何模板、规则复制／导入导出、工程规则版本及批次绑定、可取消读取、有限真实矩形门窗切洞。1.9 曾部署本机四年份，现已升级至 1.10；1.9 尚未公开发布，其构建和 SDK 证据单独保留，不能用旧安装包实现新功能。第三期仍在开发，墙梁柱板交接、跨层切量及地区清单／定额尚未完成。下文 1.8 下载与验收是历史发行记录，不改写其冻结附件。
 
-本工具为当前 Windows 用户安装 Bright Vision 社区导出与土建工作台插件。官方署名为 **崛亮视觉 · Bright Vision**，自有社区源码采用 **Apache-2.0**；第三方组件保留各自许可。标准源码仓库根目录和安装模块包含 LICENSE／NOTICE，安装器不会将 Autodesk 软件、API DLL、旧第三方导出引擎或用户模型重新许可或附带分发。
+本工具为当前 Windows 用户安装 BRIGHT VISION 社区导出与土建工作台插件。官方署名为 **BRIGHT VISION**，自有社区源码采用 **Apache-2.0**；第三方组件保留各自许可。标准源码仓库根目录和安装模块包含 LICENSE／NOTICE，安装器不会将 Autodesk 软件、API DLL、旧第三方导出引擎或用户模型重新许可或附带分发。
 
 本目录面向已独立发布的 **BV 1.8.0 开发预览／第三期第二批**。[下载安装包](https://github.com/queqideliang/bright-vision/releases/download/revit-v1.8.0/BV-1.8.0-Setup.exe)，[发行说明与 SHA-256](https://github.com/queqideliang/bright-vision/releases/tag/revit-v1.8.0)。源码 CI、分层后台和四个公开附件下载已核对，本机 2017／2018／2020／2026 已用 CLI 升级并核对；没有新的 Revit 宿主／窗口验收。1.7 安装包和 SDK 历史证据保留，不代替 1.8 新功能验收。
 
@@ -24,7 +26,7 @@
 
 1. 保存工程并退出全部 Revit。安装器要求关闭 Revit，不会替用户结束进程。
 2. 运行 `Bright.Vision-Setup.exe`，核对自动检测且有匹配负载的年份，点击“安装插件”。
-3. 重启 Revit，进入 **BV → bright vision**。保留“本地导出模型 ZIP”“土建原始量工作台”和“墙体试算与台账”。下述流程用于具备相应版本的安装包，不是本轮已执行安装的记录。
+3. 重启 Revit，进入 **BV → BRIGHT VISION**。保留“本地导出模型 ZIP”“土建原始量工作台”和“墙体试算与台账”。下述流程用于具备相应版本的安装包，不是本轮已执行安装的记录。
 4. 导出时选择模型名、三维视图、目录和内容。接收 ZIP 的独立查看器无需安装 Revit；插件本身必须在 Revit 内使用，不能独立读取 RVT。
 5. 卸载使用本安装器的“卸载插件”，或下述管理器的 Uninstall 动作。不要通过删除整个 Revit 插件目录卸载。
 
@@ -47,7 +49,7 @@
 - `Bright.Vision.Revit.dll`：自有插件。
 - `Bright.Vision.addin`：自有注册；名称 BV、VendorId BRVI，禁止热加载。
 - `Bright.Vision.LICENSE`：完整 Apache-2.0 许可原文。
-- `Bright.Vision.NOTICE`：崛亮视觉版权及适用通知。
+- `Bright.Vision.NOTICE`：BRIGHT VISION版权及适用通知。
 
 许可文件使用产品前缀，避免覆盖其他插件的通用 LICENSE。模块根目录另有标准 LICENSE／NOTICE。公司署名及版权与第三方许可分别保留；衍生项目可改产品品牌，按许可证保留适用署名，不额外要求其界面永久显示官方名称。
 

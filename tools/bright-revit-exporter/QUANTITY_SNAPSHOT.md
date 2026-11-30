@@ -2,6 +2,8 @@
 
 本契约用于原始构件量表，数据来自明确的 Revit 实例内置参数，不定义清单／定额扣减、不以显示网格估算面积或体积。数量范围是导出视图实际写出的构件；链接实例分别保留身份。
 
+默认导出的 ZIP 在 `manifest.json` 中记录 `propertyProfile: "visible"` 和 `exportOptions.quantitySnapshot: false`。此时省略 manifest 的 `quantitySnapshot` 字段和构件的 `QuantitySnapshot` 字段。查看器量表显示构件数，长度、面积和体积留空。勾选“导出完整工程属性与工程量（高级）”后，manifest 记录 `propertyProfile: "full"`、`exportOptions.quantitySnapshot: true` 及快照说明，构件沿用以下结构。没有模式标记的历史包按原有快照内容读取。
+
 每条 components 记录可增加 `QuantitySnapshot`，示例：
 
 ```json

@@ -1,4 +1,4 @@
-// Copyright 2026 崛亮视觉 (Bright Vision). SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 BRIGHT VISION. SPDX-License-Identifier: Apache-2.0
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -17,7 +17,7 @@ namespace BrightVision.Revit
         public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
         {
             UIDocument ui=commandData.Application.ActiveUIDocument; Document document=ui==null?null:ui.Document;
-            if(document==null||!document.IsValidObject||document.IsFamilyDocument){TaskDialog.Show("崛亮视觉 · 墙体试算","请先打开工程模型。");return Result.Cancelled;}
+            if(document==null||!document.IsValidObject||document.IsFamilyDocument){TaskDialog.Show("BRIGHT VISION · 墙体试算","请先打开工程模型。");return Result.Cancelled;}
             try
             {
                 CivilReadRequest initial=RevitCivilQuantityReader.DefaultRequest(ui);
@@ -46,7 +46,7 @@ namespace BrightVision.Revit
                     try{ui.ShowElements(ids);}catch(Autodesk.Revit.Exceptions.InvalidOperationException){TaskDialog.Show("BV · 墙体试算","关联构件已选中，当前视图暂不能缩放到该对象。");}}
                 return Result.Succeeded;
             }
-            catch(Exception error){if(error is OperationCanceledException)return Result.Cancelled;message=error.Message;TaskDialog.Show("崛亮视觉 · 墙体试算","本轮未完成：\n"+error.Message);return Result.Failed;}
+            catch(Exception error){if(error is OperationCanceledException)return Result.Cancelled;message=error.Message;TaskDialog.Show("BRIGHT VISION · 墙体试算","本轮未完成：\n"+error.Message);return Result.Failed;}
         }
         private static void RequireDocument(UIApplication app,Document captured){UIDocument current=app.ActiveUIDocument;if(!captured.IsValidObject||current==null||!current.Document.Equals(captured))throw new InvalidOperationException("来源工程已变化，请关闭窗口后重新打开。");}
     }

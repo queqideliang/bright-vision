@@ -1,8 +1,8 @@
-Bright Vision Community
-Copyright 2026 崛亮视觉 (Bright Vision)
+BRIGHT VISION Community
+Copyright 2026 BRIGHT VISION
 
 This distribution includes community viewer, Revit exporter and installer
-source code developed for Bright Vision by 崛亮视觉.
+source code developed for BRIGHT VISION.
 
 Company-authored community source files in this distribution are provided
 under the Apache License, Version 2.0, except where a file explicitly states
@@ -14,7 +14,7 @@ original license files distributed with the applicable source or binary asset.
 Autodesk Revit, Autodesk API reference assemblies, third-party export engines,
 user models and hosted cloud services are not relicensed by this notice.
 
-Bright Vision and the BV artwork identify the official project distribution.
+BRIGHT VISION and the BV artwork identify the official project distribution.
 Use of names and marks is described in BRANDING.md and Apache-2.0 section 6.
 Forks may change product branding while retaining applicable attribution.
 

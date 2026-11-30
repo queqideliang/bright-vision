@@ -8,6 +8,14 @@
 }
 .tools-buttons { flex: 1 1 260px; min-width: 0; flex-wrap: wrap; justify-content: flex-end; }
 .welcome, .load-overlay { inset: var(--tools-offset, 94px) 0 0; }
+/* Keep the cancel button and input barrier while exposing completed draws. */
+.load-overlay.model-preview {
+  background: transparent;
+  backdrop-filter: none;
+  place-items: start end;
+  padding: 16px;
+}
+.load-overlay.model-preview .load-card { max-width: min(320px, 100%); }
 .tools-panel {
   top: calc(var(--tools-offset, 94px) + 12px);
   max-height: calc(100% - var(--tools-offset, 94px) - 60px);

@@ -1,0 +1,13 @@
+.assistant-query-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.assistant-ai-disclosure { margin: 0; }
+.assistant-ai-status { font-weight: 600; }
+.assistant-ai-answer,
+.assistant-ai-evidence p { white-space: pre-wrap; }
+.assistant-ai-evidence > div { margin: 8px 0; }
+.assistant-ai-evidence p { margin: 4px 0; }

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
-const helpers = ['Manage-BrightVisionPlugin.ps1', 'RevitHosts.ps1', 'LegacyMigration.ps1', 'BridgeMigration.ps1', 'Invoke-BrightVisionSetup.ps1', 'README.md'];
+const helpers = ['Manage-BrightVisionPlugin.ps1', 'RevitHosts.ps1', 'LegacyMigration.ps1', 'BridgeMigration.ps1', 'Invoke-BrightVisionSetup.ps1', 'Collect-BrightVisionDiagnostics.ps1', 'README.md'];
 const legalNames = ['LICENSE', 'NOTICE'];
 const payloadNames = ['Bright.Vision.Revit.dll', 'Bright.Vision.addin', 'Bright.Vision.LICENSE', 'Bright.Vision.NOTICE'];
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -45,14 +45,14 @@ export async function reviewRevitBundle({ moduleDirectory, buildManifestPath, ou
   if (typeof moduleDirectory !== 'string' || !path.isAbsolute(moduleDirectory)) throw new Error('An absolute local module directory is required.');
   const module = await plain(moduleDirectory), producerPath = await plain(buildManifestPath || path.join(path.dirname(module), 'exporter-build-manifest.json'));
   const producerBytes = await bytes(producerPath), producer = JSON.parse(producerBytes);
-  if (producer.packageId !== 'BrightVision.RevitExporter' || producer.packageVersion !== '1.7.0' || !Array.isArray(producer.variants) || producer.variants.length !== 14 || !Array.isArray(producer.sourceFiles) || producer.sourceFiles.length !== 24) throw new Error('Review requires the BV 1.7.0 / 24-source / 14-target local producer manifest.');
+  if (producer.packageId !== 'BrightVision.RevitExporter' || producer.packageVersion !== '1.15.5' || !Array.isArray(producer.variants) || producer.variants.length !== 14 || !Array.isArray(producer.sourceFiles) || producer.sourceFiles.length !== 65) throw new Error('Review requires the BV 1.15.5 / 65-source / 14-target local producer manifest.');
   const sourceNames = new Set();
   for (const source of producer.sourceFiles) {
     if (!/^[A-Za-z0-9_.-]+\.cs$/.test(source.name) || sourceNames.has(source.name) || !/^[a-f\d]{64}$/.test(source.sha256)) throw new Error('Invalid/duplicate local producer source identity.');
     sourceNames.add(source.name); if (hash(await bytes(path.join(exporterSourceDirectory, source.name))) !== source.sha256) throw new Error('Current exporter source differs from the local compiled source snapshot.');
   }
   const files = await inventory(module), manifestBytes = await bytes(path.join(module, 'bundle.json')), manifest = JSON.parse(manifestBytes);
-  if (manifest.schemaVersion !== 2 || manifest.packageId !== producer.packageId || manifest.packageVersion !== '1.7.0' || !Array.isArray(manifest.variants) || manifest.variants.length !== 14) throw new Error('Unexpected BV 1.7.0 module manifest.');
+  if (manifest.schemaVersion !== 2 || manifest.packageId !== producer.packageId || manifest.packageVersion !== '1.15.5' || !Array.isArray(manifest.variants) || manifest.variants.length !== 14) throw new Error('Unexpected BV 1.15.5 module manifest.');
   const records = {}, expected = new Set(['bundle.json', ...helpers, ...legalNames]); records['bundle.json'] = hash(manifestBytes);
   for (const name of helpers) {
     const actual = await bytes(path.join(module, name)), owned = await bytes(path.join(installerSourceDirectory, name));
@@ -79,12 +79,12 @@ export async function reviewRevitBundle({ moduleDirectory, buildManifestPath, ou
       } else if (file.name === 'Bright.Vision.LICENSE' && hash(data) !== hash(legal.LICENSE) || file.name === 'Bright.Vision.NOTICE' && hash(data) !== hash(legal.NOTICE)) throw new Error('Per-variant legal attribution is missing or changed.');
       else if (file.name === 'Bright.Vision.addin') {
         const xml = data.toString('utf8');
-        if (!xml.includes('<FullClassName>BrightVision.Revit.App</FullClassName>') || !xml.includes('<Assembly>Bright.Vision.Revit.dll</Assembly>') || !xml.includes('<VendorDescription>崛亮视觉 · Bright Vision</VendorDescription>') || !xml.includes('<AddInId>6F12FA44-368B-4E47-9197-3DE316D5392A</AddInId>')) throw new Error('Unexpected addin identity or company attribution.');
+        if (!xml.includes('<FullClassName>BrightVision.Revit.App</FullClassName>') || !xml.includes('<Assembly>Bright.Vision.Revit.dll</Assembly>') || !xml.includes('<VendorDescription>BRIGHT VISION</VendorDescription>') || !xml.includes('<AddInId>6F12FA44-368B-4E47-9197-3DE316D5392A</AddInId>')) throw new Error('Unexpected addin identity or company attribution.');
       }
     }
   }
   for (let year = 2015; year <= 2026; year++) for (const runtime of year >= 2025 ? ['net8', 'net10'] : [year >= 2021 ? 'net48' : 'net45']) if (!targets.has(`${year}-${runtime}`)) throw new Error('A supported compile target is missing.');
-  if (expected.size !== 65 || files.length !== expected.size || files.some(name => !expected.has(name))) throw new Error('Unexpected module files; reviewed BV 1.7.0 must have exactly 65 files.');
+  if (expected.size !== 66 || files.length !== expected.size || files.some(name => !expected.has(name))) throw new Error('Unexpected module files; reviewed BV 1.15.5 must have exactly 66 files.');
   const lock = { schemaVersion: 1, packageId: manifest.packageId, packageVersion: manifest.packageVersion, sourceFileCount: producer.sourceFiles.length, variantCount: targets.size, moduleFileCount: files.length,
     producerManifestSha256: hash(producerBytes), sourceFiles: producer.sourceFiles, helpers: records,
     reviewScope: 'Explicitly reviewed local build; source/helper/legal/payload consistency checked. This is not an attestation for arbitrary downloaded binaries or a bit-for-bit reproducibility claim.' };

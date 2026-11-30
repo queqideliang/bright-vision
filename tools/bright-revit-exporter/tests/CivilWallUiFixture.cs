@@ -219,7 +219,7 @@ internal static class CivilWallUiFixture
     private static void Run(string output)
     {
         Directory.CreateDirectory(output);var fixture=new Fixture();var window=fixture.Window();
-        Check(window.Title.Contains("崛亮视觉"),"Company visible in title");Check(Refuses(delegate{window.BuildCurrentCsv();}),"Unread batch cannot export");Check(!window.PrepareFocus(),"Unread batch cannot focus");
+        Check(window.Title.Contains("BRIGHT VISION"),"Company visible in title");Check(Refuses(delegate{window.BuildCurrentCsv();}),"Unread batch cannot export");Check(!window.PrepareFocus(),"Unread batch cannot focus");
         window.RefreshCalculation();Check(fixture.Reads==1&&window.LastBatch.Results.Count==4&&window.LastReport.Rows.Count==4,"Complete domain batch associated with four native walls");
         Check(window.LastBatch.Results.Count(row=>row.Status=="calculated")==2&&window.LastBatch.Results.Count(row=>row.Status=="unsupported")==1&&window.LastBatch.Results.Count(row=>row.Status=="failed")==1,"Success unsupported and failed states remain distinct");
         var table=Field<DataGrid>(window,"walls");var ledger=Field<DataGrid>(window,"ledger");var groupTable=Field<DataGrid>(window,"groups");var tabs=Field<TabControl>(window,"tabs");

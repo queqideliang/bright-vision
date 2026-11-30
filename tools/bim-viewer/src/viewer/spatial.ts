@@ -1,11 +1,19 @@
 import { Box3, BufferGeometry, Ray, Vector3 } from 'three';
 
-interface BoundsNode {
-  box: Box3;
-  left: number;
-  right: number;
-  start: number;
-  end: number;
+export function boundsTreeNodeCount(count: number, leafSize = 12): number {
+  const memo = new Map<number, number>();
+  const nodes = (size: number): number => {
+    if (!size) return 0;
+    if (size <= leafSize) return 1;
+    const cached = memo.get(size); if (cached !== undefined) return cached;
+    const result = 1 + nodes(Math.floor(size / 2)) + nodes(Math.ceil(size / 2));
+    memo.set(size, result); return result;
+  };
+  return nodes(count);
+}
+
+export function triangleIndexBytes(triangles: number): number {
+  return triangles * 4 + boundsTreeNodeCount(triangles) * 40;
 }
 
 /** Entry distance (zero for an origin inside the box), unlike exit-only tests. */
@@ -31,12 +39,19 @@ export function rayBoxDistance(ray: Ray, box: Box3): number {
 /** Balanced median BVH. Input bounds are only retained while building it. */
 export class BoundsTree {
   private readonly order: Uint32Array;
-  private readonly nodes: BoundsNode[] = [];
+  private readonly bounds: Float32Array | Float64Array;
+  private readonly data: Int32Array;
 
   constructor(bounds: Float32Array | Float64Array, leafSize = 12) {
-    if (bounds.length % 6 !== 0) throw new Error('Invalid spatial bounds.');
+    if (bounds.length % 6 !== 0 || !Number.isSafeInteger(leafSize) || leafSize < 1) throw new Error('Invalid spatial bounds.');
     const count = bounds.length / 6;
-    this.order = Uint32Array.from({ length: count }, (_, i) => i);
+    if (count > 0x7fffffff) throw new Error('Spatial bounds exceed index range.');
+    this.order = new Uint32Array(count);
+    for (let index = 0; index < count; index++) this.order[index] = index;
+    const nodeCount = boundsTreeNodeCount(count, leafSize);
+    this.bounds = bounds instanceof Float64Array ? new Float64Array(nodeCount * 6) : new Float32Array(nodeCount * 6);
+    this.data = new Int32Array(nodeCount * 4);
+    let nextNode = 0;
     const coordinate = (id: number, axis: number) => bounds[id * 6 + axis]! + bounds[id * 6 + axis + 3]!;
     const swap = (a: number, b: number) => { const id = this.order[a]!; this.order[a] = this.order[b]!; this.order[b] = id; };
     const select = (start: number, end: number, middle: number, axis: number) => {
@@ -55,26 +70,23 @@ export class BoundsTree {
       }
     };
     const build = (start: number, end: number): number => {
-      const box = new Box3();
+      let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
       for (let at = start; at < end; at++) {
         const offset = this.order[at]! * 6;
-        box.min.x = Math.min(box.min.x, bounds[offset]!);
-        box.min.y = Math.min(box.min.y, bounds[offset + 1]!);
-        box.min.z = Math.min(box.min.z, bounds[offset + 2]!);
-        box.max.x = Math.max(box.max.x, bounds[offset + 3]!);
-        box.max.y = Math.max(box.max.y, bounds[offset + 4]!);
-        box.max.z = Math.max(box.max.z, bounds[offset + 5]!);
+        minX = Math.min(minX, bounds[offset]!); minY = Math.min(minY, bounds[offset + 1]!); minZ = Math.min(minZ, bounds[offset + 2]!);
+        maxX = Math.max(maxX, bounds[offset + 3]!); maxY = Math.max(maxY, bounds[offset + 4]!); maxZ = Math.max(maxZ, bounds[offset + 5]!);
       }
-      const index = this.nodes.length;
-      const node: BoundsNode = { box, start, end, left: -1, right: -1 };
-      this.nodes.push(node);
+      const index = nextNode++;
+      this.bounds.set([minX, minY, minZ, maxX, maxY, maxZ], index * 6);
+      const at = index * 4;
+      this.data[at] = -1; this.data[at + 1] = -1; this.data[at + 2] = start; this.data[at + 3] = end;
       if (end - start > leafSize) {
-        const size = box.getSize(new Vector3());
-        const axis = size.x >= size.y && size.x >= size.z ? 0 : size.y >= size.z ? 1 : 2;
+        const x = maxX - minX, y = maxY - minY, z = maxZ - minZ;
+        const axis = x >= y && x >= z ? 0 : y >= z ? 1 : 2;
         const middle = (start + end) >>> 1;
         select(start, end, middle, axis);
-        node.left = build(start, middle);
-        node.right = build(middle, end);
+        this.data[at] = build(start, middle);
+        this.data[at + 1] = build(middle, end);
       }
       return index;
     };
@@ -87,31 +99,47 @@ export class BoundsTree {
     return new BoundsTree(bounds, leafSize);
   }
 
-  get byteLength(): number { return this.order.byteLength + this.nodes.length * 80; }
+  get byteLength(): number { return this.order.byteLength + this.bounds.byteLength + this.data.byteLength; }
+
+  private rayDistance(ray: Ray, node: number): number {
+    let near = 0, far = Infinity;
+    const at = node * 6;
+    for (let axis = 0; axis < 3; axis++) {
+      const direction = ray.direction.getComponent(axis), origin = ray.origin.getComponent(axis);
+      const min = this.bounds[at + axis]!, max = this.bounds[at + axis + 3]!;
+      if (direction === 0) { if (origin < min || origin > max) return Infinity; continue; }
+      const a = (min - origin) / direction, b = (max - origin) / direction;
+      near = Math.max(near, Math.min(a, b)); far = Math.min(far, Math.max(a, b));
+      if (near > far) return Infinity;
+    }
+    return near;
+  }
 
   queryRay(ray: Ray, maxDistance = Infinity): number[] {
     const result: number[] = [];
-    const stack = this.nodes.length ? [0] : [];
+    const stack = this.data.length ? [0] : [];
     while (stack.length) {
-      const node = this.nodes[stack.pop()!]!;
-      const distance = rayBoxDistance(ray, node.box);
+      const index = stack.pop()!, at = index * 4;
+      const distance = this.rayDistance(ray, index);
       if (!Number.isFinite(distance) || distance > maxDistance) continue;
-      if (node.left < 0) {
-        for (let i = node.start; i < node.end; i++) result.push(this.order[i]!);
-      } else stack.push(node.left, node.right);
+      if (this.data[at]! < 0) {
+        for (let i = this.data[at + 2]!; i < this.data[at + 3]!; i++) result.push(this.order[i]!);
+      } else stack.push(this.data[at]!, this.data[at + 1]!);
     }
     return result;
   }
 
   queryBox(box: Box3): number[] {
     const result: number[] = [];
-    const stack = this.nodes.length ? [0] : [];
+    const stack = this.data.length ? [0] : [];
     while (stack.length) {
-      const node = this.nodes[stack.pop()!]!;
-      if (!node.box.intersectsBox(box)) continue;
-      if (node.left < 0) {
-        for (let i = node.start; i < node.end; i++) result.push(this.order[i]!);
-      } else stack.push(node.left, node.right);
+      const index = stack.pop()!, at = index * 4, b = index * 6;
+      if (this.bounds[b + 3]! < box.min.x || this.bounds[b]! > box.max.x
+        || this.bounds[b + 4]! < box.min.y || this.bounds[b + 1]! > box.max.y
+        || this.bounds[b + 5]! < box.min.z || this.bounds[b + 2]! > box.max.z) continue;
+      if (this.data[at]! < 0) {
+        for (let i = this.data[at + 2]!; i < this.data[at + 3]!; i++) result.push(this.order[i]!);
+      } else stack.push(this.data[at]!, this.data[at + 1]!);
     }
     return result;
   }

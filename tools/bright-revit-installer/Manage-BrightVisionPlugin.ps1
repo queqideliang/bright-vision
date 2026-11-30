@@ -1,4 +1,4 @@
-﻿#requires -Version 5.1
+#requires -Version 5.1
 <#
 Installs the source-built Bright.Vision exporter for the current Windows user.
 Runtime selection is based on the installed Revit configuration, not year alone.
@@ -22,7 +22,9 @@ $stateName = '.BrightVision.RevitExporter.install.json'
 $vendorId = '6F12FA44-368B-4E47-9197-3DE316D5392A'
 $coreNames = @('Bright.Vision.Revit.dll', 'Bright.Vision.addin')
 $legalNames = @('Bright.Vision.LICENSE', 'Bright.Vision.NOTICE')
-$allowedNames = @($coreNames) + @($legalNames)
+$converterNames = @('Bright.Vision.Converter.node.exe', 'Bright.Vision.Converter.cjs', 'Bright.Vision.Converter.json', 'Bright.Vision.Converter.LICENSE')
+$extensionNames = @($legalNames) + @($converterNames)
+$allowedNames = @($coreNames) + @($extensionNames)
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 $useDefaultRoot = [string]::IsNullOrWhiteSpace($AddinsRoot)
 . (Join-Path $PSScriptRoot 'RevitHosts.ps1')
@@ -137,7 +139,7 @@ function Get-Bundle {
     if ($manifest.schemaVersion -ne 2 -or $manifest.packageId -ne $packageId -or [string]::IsNullOrWhiteSpace($manifest.packageVersion)) { throw 'Unsupported bundle identity or schema.' }
     $bundleVersion = $null
     if (![version]::TryParse([string]$manifest.packageVersion, [ref]$bundleVersion)) { throw 'Unsupported bundle version.' }
-    $requiredNames = if ($bundleVersion -ge [version]'1.7.0') { $allowedNames } else { $coreNames }
+    $baseNames = if ($bundleVersion -ge [version]'1.7.0') { @($coreNames) + @($legalNames) } else { $coreNames }
     $variants = @{}
     foreach ($variant in @($manifest.variants)) {
         $year = [string]$variant.year
@@ -146,7 +148,10 @@ function Get-Bundle {
         if ($year -notmatch '^(201[5-9]|202[0-6])$' -or $key -cne "$year-$runtime" -or $runtime -notin @('net45','net48','net8','net10') -or $variants.ContainsKey($key)) { throw "Invalid or duplicate payload variant: $key" }
         if (([int]$year -le 2024 -and $runtime -notin @('net45','net48')) -or ([int]$year -ge 2025 -and $runtime -notin @('net8','net10'))) { throw "Runtime does not match this Revit generation: $key" }
         $files = @($variant.files)
-        if ($files.Count -ne $requiredNames.Count) { throw "Payload $key must contain exactly the approved core and version-specific license files." }
+        $converterCount = @($files | Where-Object { $_.name -in $converterNames }).Count
+        if ($converterCount -notin @(0,4)) { throw "Payload $key must contain either none or all four approved converter files." }
+        $requiredNames = @($baseNames) + @($converterNames | Where-Object { $converterCount -eq 4 })
+        if ($files.Count -ne $requiredNames.Count) { throw "Payload $key must contain exactly the approved core, version-specific license and optional converter files." }
         $seen = @{}
         $directory = Get-ChildPath (Get-ChildPath $BundlePath 'payload') $key
         foreach ($file in $files) {
@@ -354,6 +359,18 @@ foreach ($year in $RevitVersions) {
         if ([version]$state.Value.packageVersion -ge [version]$bundle.Manifest.packageVersion -or $state.Value.variantId -ne $selectedVariants[$year].id) { throw "Owned installation is newer or uses a different runtime: $directory" }
         $upgrade = $true
     }
+    $incomingNames = @($selectedVariants[$year].files | ForEach-Object { [string]$_.name })
+    $removedFiles = @()
+    if ($state) {
+        $oldNames = @($state.Value.files | ForEach-Object { [string]$_.name })
+        if (!$upgrade -and (($oldNames.Count -ne $incomingNames.Count) -or @($oldNames | Where-Object { $_ -notin $incomingNames }).Count)) { throw 'Changing an owned payload file set requires a newer package version.' }
+        foreach ($old in @($state.Value.files | Where-Object { $_.name -notin $incomingNames })) {
+            if (!$upgrade -or $old.name -notin $converterNames) { throw "Upgrade would abandon owned files: $($old.name)" }
+            $path = Get-ChildPath $directory $old.name
+            if (!(Test-Path -LiteralPath $path -PathType Leaf) -or (Get-FileDigest $path) -ne $old.sha256) { throw "Owned converter differs or is incomplete; refusing to remove: $path" }
+            $removedFiles += [pscustomobject]@{ Name=[string]$old.name; Hash=[string]$old.sha256; Bytes=[IO.File]::ReadAllBytes($path) }
+        }
+    }
     $files = @()
     foreach ($file in @($selectedVariants[$year].files)) {
         $source = Get-ChildPath (Get-ChildPath (Get-ChildPath $BundlePath 'payload') $selectedVariants[$year].id) $file.name
@@ -369,9 +386,9 @@ foreach ($year in $RevitVersions) {
         }
         else {
             $record = @($state.Value.files | Where-Object { $_.name -eq $file.name })
-            if ($record.Count -eq 0 -and $upgrade -and $file.name -in $legalNames) {
-                # Only the two new license files may extend a complete old
-                # two-file installation. Never adopt an unmanaged existing file.
+            if ($record.Count -eq 0 -and $upgrade -and $file.name -in $extensionNames) {
+                # Only fixed legal/converter filenames can extend an owned installation.
+                # Never adopt an unmanaged existing file.
                 if (Test-Path -LiteralPath $destination) { throw "Unmanaged file conflict; nothing will be overwritten: $destination" }
             }
             else {
@@ -382,7 +399,7 @@ foreach ($year in $RevitVersions) {
         }
         $files += [pscustomobject]@{ Name = [string]$file.name; Bytes = $bytes; Hash = $hash }
     }
-    $plans += [pscustomobject]@{ Year = $year; Directory = $directory; State = $state; Files = $files; Legacy=$legacy; Bridge=$bridge; Upgrade=$upgrade }
+    $plans += [pscustomobject]@{ Year = $year; Directory = $directory; State = $state; Files = $files; RemovedFiles=$removedFiles; Legacy=$legacy; Bridge=$bridge; Upgrade=$upgrade }
 }
 
 if ($Action -eq 'Plan') {
@@ -398,6 +415,7 @@ if ($Action -eq 'Install') {
     $createdFiles = New-Object 'System.Collections.Generic.List[object]'
     $createdDirectories = New-Object 'System.Collections.Generic.List[string]'
     $replacedFiles = New-Object 'System.Collections.Generic.List[object]'
+    $retiredFiles = New-Object 'System.Collections.Generic.List[object]'
     $disabledLegacy = New-Object 'System.Collections.Generic.List[object]'
     $disabledBridges = New-Object 'System.Collections.Generic.List[object]'
     try {
@@ -441,7 +459,7 @@ if ($Action -eq 'Install') {
                 if ($plan.State) {
                     if (!$plan.Upgrade) { continue }
                     $old = @($plan.State.Value.files | Where-Object { $_.name -eq $file.Name })
-                    if ($old.Count -eq 0 -and $file.Name -in $legalNames) {
+                    if ($old.Count -eq 0 -and $file.Name -in $extensionNames) {
                         Write-NewFile $path $file.Bytes
                         $createdFiles.Add([pscustomobject]@{ Directory=$plan.Directory; Name=$file.Name; Hash=$file.Hash; IsMask=$false })
                     }
@@ -457,6 +475,12 @@ if ($Action -eq 'Install') {
                     Write-NewFile $path $file.Bytes
                     $createdFiles.Add([pscustomobject]@{ Directory=$plan.Directory; Name=$file.Name; Hash=$file.Hash; IsMask=$false })
                 }
+            }
+            foreach ($file in $plan.RemovedFiles) {
+                $path = Get-ChildPath $plan.Directory $file.Name
+                if ((Get-FileDigest $path) -ne $file.Hash) { throw "Owned converter changed during upgrade: $path" }
+                Remove-OwnedFile $plan.Directory $file.Name
+                $retiredFiles.Add([pscustomobject]@{ Directory=$plan.Directory; Name=$file.Name; Bytes=$file.Bytes })
             }
             $newState = [ordered]@{
                 schemaVersion = 1; packageId = $packageId; packageVersion = [string]$bundle.Manifest.packageVersion
@@ -496,6 +520,11 @@ if ($Action -eq 'Install') {
             $record = $replacedFiles[$i]
             try { Write-ExistingState $record.Path $record.Hash $record.Bytes 134217728 }
             catch { Write-Warning "Rollback could not restore an upgraded file: $($_.Exception.Message)" }
+        }
+        for ($i = $retiredFiles.Count - 1; $i -ge 0; $i--) {
+            $record = $retiredFiles[$i]
+            try { Write-NewFile (Get-ChildPath $record.Directory $record.Name) $record.Bytes }
+            catch { Write-Warning "Rollback could not restore a retired converter file: $($_.Exception.Message)" }
         }
         for ($i = $disabledLegacy.Count - 1; $i -ge 0; $i--) {
             $record = $disabledLegacy[$i]

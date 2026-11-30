@@ -12,13 +12,14 @@ $testOutput = Join-Path $moduleDirectory ('artifacts\tests\export-options-' + [g
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $fixture = Join-Path $testOutput 'ExportOptionsUiFixture.exe'
 $arguments = @('/nologo','/noconfig','/target:exe','/platform:anycpu','/optimize+','/codepage:65001','/langversion:5','/nostdlib+',('/out:' + $fixture))
-foreach ($name in @('mscorlib.dll','System.dll','System.Core.dll','WindowsBase.dll','PresentationCore.dll','PresentationFramework.dll','System.Xaml.dll','System.Windows.Forms.dll')) {
+foreach ($name in @('mscorlib.dll','System.dll','System.Core.dll','System.Runtime.Serialization.dll','System.Xml.dll','WindowsBase.dll','PresentationCore.dll','PresentationFramework.dll','System.Xaml.dll','System.Windows.Forms.dll')) {
     $reference = Join-Path $frameworkDirectory $name
     if (!(Test-Path -LiteralPath $reference -PathType Leaf)) { throw "Missing framework reference: $reference" }
     $arguments += '/reference:' + $reference
 }
-foreach ($name in @('BrandPixels.cs','Branding.cs','ExportOptions.cs','ExportOptionsDialog.cs')) { $arguments += Join-Path $moduleDirectory $name }
+foreach ($name in @('BrandPixels.cs','Branding.cs','ExportCapacityPolicy.cs','ExportForecast.cs','RevitExportForecast.cs','ExportOptions.cs','ExportOptionsDialog.cs')) { $arguments += Join-Path $moduleDirectory $name }
 $arguments += Join-Path $PSScriptRoot 'RevitUiStubs.cs'
+$arguments += Join-Path $PSScriptRoot 'RevitForecastProbeFixture.cs'
 $arguments += Join-Path $PSScriptRoot 'ExportOptionsUiFixture.cs'
 # The fixture is compiled against the adjacent fake API types. It does not
 # reference, load, or execute Autodesk/vendor assemblies and never shows a

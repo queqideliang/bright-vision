@@ -163,8 +163,8 @@ test('pre-cancel and in-flight cancellation are safe and remove only request dat
 test('outer and extracted model size limits are enforced without giant files', async t => {
   let oversizedInput = true;
   const h = await harness(t, { stat: async (file: string, actual: any) => {
-    if (file.endsWith('outer.zip') && oversizedInput) return { isFile: () => true, size: 32 * 1024 ** 3 + 1 };
-    if (file.endsWith('model.zip')) return { isFile: () => true, size: 2 * 1024 ** 3 + 1 };
+    if (file.endsWith('outer.zip') && oversizedInput) return { isFile: () => true, size: 128 * 1024 ** 3 + 1 };
+    if (file.endsWith('model.zip')) return { isFile: () => true, size: 16 * 1024 ** 3 + 1 };
     return actual(file);
   } });
   await assert.rejects(h.call(), /模型包大小/);
@@ -172,6 +172,19 @@ test('outer and extracted model size limits are enforced without giant files', a
   oversizedInput = false;
   await assert.rejects(h.call(), /模型文件大小/);
   assert.deepEqual(await readdir(h.root), []);
+});
+
+test('custom model limits above 2 GiB reach helper as safe integers; invalid limits never launch', async t => {
+  const h = await harness(t);
+  await h.call({ maxModelBytes: 24 * 1024 ** 3, maxArchiveBytes: 256 * 1024 ** 3 });
+  const request = JSON.parse(await readFile(h.launches[0].args[0], 'utf8'));
+  assert.equal(request.maxModelBytes, 24 * 1024 ** 3);
+  assert.equal(request.maxArchiveBytes, 256 * 1024 ** 3);
+  for (const value of [0, -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER, 1024 ** 4 + 1]) {
+    await assert.rejects(h.call({ maxModelBytes: value }), /安全整数/);
+    await assert.rejects(h.call({ maxArchiveBytes: value }), /安全整数/);
+  }
+  assert.equal(h.launches.length, 1);
 });
 
 test('resource junctions are rejected, including redirected parent directories', async t => {

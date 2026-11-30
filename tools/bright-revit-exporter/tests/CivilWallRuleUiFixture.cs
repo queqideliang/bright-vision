@@ -1,4 +1,4 @@
-// Copyright 2026 崛亮视觉 (Bright Vision). SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 BRIGHT VISION. SPDX-License-Identifier: Apache-2.0
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -89,18 +89,18 @@ internal static class CivilWallRuleUiFixture
         Check(Field<ComboBox>(editor, "openingPolicy").Items.Count == 2 && !Field<ComboBox>(editor, "openingPolicy").IsEditable, "Only the two implemented opening policies are available.");
         Check(Field<TextBox>(editor, "joinPolicy").Text.Contains("reject-overlap"), "Overlap refusal is explicit and offers no priority controls.");
 
-        Field<TextBox>(editor, "templateName").Text = "崛亮视觉 · 一期墙体核对";
+        Field<TextBox>(editor, "templateName").Text = "BRIGHT VISION · 一期墙体核对";
         Field<TextBox>(editor, "description").Text = "项目约定：真实矩形洞口\r\n复核后使用，不是地区清单或定额。";
         Field<TextBox>(editor, "absoluteTolerance").Text = "2.5e-9";
         Field<TextBox>(editor, "relativeTolerance").Text = "5e-9";
         Select(editor, CivilWallRuleTemplates.NativeOpeningOnly);
         CivilWallRuleTemplate edited = editor.BuildTemplate();
-        Check(edited.Name == "崛亮视觉 · 一期墙体核对" && edited.Description.Contains("\r\n"), "Chinese names and multiline project notes survive the real controls.");
+        Check(edited.Name == "BRIGHT VISION · 一期墙体核对" && edited.Description.Contains("\r\n"), "Chinese names and multiline project notes survive the real controls.");
         Check(edited.AbsoluteToleranceMetres3 == 2.5e-9 && edited.RelativeTolerance == 5e-9 && edited.OpeningPolicy == CivilWallRuleTemplates.NativeOpeningOnly, "Scientific tolerances and selected opening policy reach the built template.");
         Check(edited.MethodId == "BV.Wall.RectSolid/1" && edited.AreaMethodId == "BV.Wall.AxisProjection/1" && edited.JoinPolicy == "reject-overlap" && edited.Priorities.Count == 0, "Only the implemented geometry methods and overlap policy can be built.");
         Render(editor, output, "BV-wall-rule-editor-client-780x610.png", 780, 610);
         var visibleLabels = Descendants((DependencyObject)editor.Content).OfType<TextBlock>().Select(block => block.Text).ToList();
-        Check(visibleLabels.Any(text => text.Contains("崛亮视觉")) && visibleLabels.Any(text => text.Contains("并非地区清单")), "Company attribution and project-convention scope are visible in the actual content.");
+        Check(visibleLabels.Any(text => text.Contains("BRIGHT VISION")) && visibleLabels.Any(text => text.Contains("并非地区清单")), "Company attribution and project-convention scope are visible in the actual content.");
 
         CivilWallRuleTemplates.Save(Path.Combine(output, "chinese-edited.bvwallrule.json"), edited);
         CivilWallRuleTemplate reopened = CivilWallRuleTemplates.Load(Path.Combine(output, "chinese-edited.bvwallrule.json"));

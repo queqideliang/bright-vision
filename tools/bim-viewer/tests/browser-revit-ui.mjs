@@ -62,8 +62,8 @@ async function context(mockDesktop = false) {
 try {
   browser = await chromium.launch({ executablePath: process.env.BIM_TEST_BROWSER || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', headless: true, args: ['--enable-unsafe-swiftshader'] });
   const web = await context();
-  assert.equal(await web.page.locator('#brand-name').textContent(), 'Bright Vision');
-  assert.equal(await web.page.locator('#brand-subtitle').textContent(), '崛亮视觉 · 本地BIM工作台');
+  assert.equal(await web.page.locator('#brand-name').textContent(), 'BRIGHT VISION');
+  assert.equal(await web.page.locator('#brand-subtitle').textContent(), '模型查看 · 信息审核');
   await web.page.locator('#revit-button').click();
   await web.page.locator('#revit-dialog').waitFor({ state: 'visible' });
   assert.match(await web.page.locator('#revit-version').textContent(), /1\.7\.0/);
@@ -72,7 +72,7 @@ try {
   for (const id of ['revit-refresh', 'revit-install', 'revit-uninstall']) assert.equal(await web.page.locator(`#${id}`).isDisabled(), true);
   await web.page.locator('#revit-close').click();
   await web.page.locator('#language-toggle').click();
-  assert.equal(await web.page.locator('#brand-subtitle').textContent(), 'Local BIM workspace');
+  assert.equal(await web.page.locator('#brand-subtitle').textContent(), 'Model viewing & review');
   await web.page.locator('#help-button').click();
   await web.page.locator('#help-revit-button').click();
   assert.equal(await web.page.locator('#help-dialog').isVisible(), false);
@@ -113,11 +113,11 @@ try {
   await page.waitForFunction(() => document.getElementById('revit-status').dataset.status === 'installed');
   assert.equal(await page.locator('#revit-uninstall').isEnabled(), true);
   assert.match(await page.locator('#revit-status').textContent(), /Restart Revit/i);
-  assert.match(await page.locator('#revit-status').textContent(), /Civil raw quantity workbench.*BV → bright vision/);
+  assert.match(await page.locator('#revit-status').textContent(), /Civil raw quantity workbench.*BV → BRIGHT VISION/);
   assert.equal(await page.evaluate(() => window.__revitTest.calls.install), 1);
   await page.evaluate(() => document.getElementById('language-toggle').click());
   assert.match(await page.locator('#revit-status').textContent(), /导出插件已注册/);
-  assert.match(await page.locator('#revit-status').textContent(), /BV → bright vision.*土建原始量工作台.*本地导出模型 ZIP/);
+  assert.match(await page.locator('#revit-status').textContent(), /BV → BRIGHT VISION.*土建原始量工作台.*本地导出模型 ZIP/);
   await page.evaluate(() => document.getElementById('language-toggle').click());
   await noChinese(page.locator('#revit-dialog'));
   assert.equal(await page.evaluate(() => window.__revitCanvas === document.querySelector('canvas')), true);

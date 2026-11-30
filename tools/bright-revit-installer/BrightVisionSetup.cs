@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -12,13 +12,13 @@ using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("BV Revit Exporter Setup")]
-[assembly: AssemblyProduct("BV / bright vision")]
-[assembly: AssemblyCompany("崛亮视觉")]
-[assembly: AssemblyCopyright("Copyright 2026 崛亮视觉 (Bright Vision)")]
+[assembly: AssemblyProduct("BV / BRIGHT VISION")]
+[assembly: AssemblyCompany("BRIGHT VISION")]
+[assembly: AssemblyCopyright("Copyright 2026 BRIGHT VISION")]
 [assembly: AssemblyDescription("Installs the Revit export plugin for the current Windows user")]
-[assembly: AssemblyVersion("1.11.0.0")]
-[assembly: AssemblyFileVersion("1.11.0.0")]
-[assembly: AssemblyInformationalVersion("1.11.0")]
+[assembly: AssemblyVersion("1.15.0.0")]
+[assembly: AssemblyFileVersion("1.15.0.0")]
+[assembly: AssemblyInformationalVersion("1.15.0")]
 
 internal sealed class SetupOptions
 {
@@ -28,6 +28,7 @@ internal sealed class SetupOptions
     internal string CacheRoot;
     internal string PreviewOutput;
     internal string Runtime;
+    internal string ReportDirectory;
     internal bool ReplaceLegacy = true;
 
     internal static SetupOptions Parse(string[] args)
@@ -41,7 +42,7 @@ internal sealed class SetupOptions
             switch (option)
             {
                 case "--action":
-                    if (Array.IndexOf(new[] { "Detect", "Validate", "Plan", "Install", "Uninstall" }, argument) < 0)
+                    if (Array.IndexOf(new[] { "Detect", "Validate", "Plan", "Install", "Uninstall", "Diagnose" }, argument) < 0)
                         throw new ArgumentException("Unknown action: " + argument);
                     value.Action = argument;
                     break;
@@ -56,6 +57,7 @@ internal sealed class SetupOptions
                     break;
                 case "--addins-root": value.AddinsRoot = Path.GetFullPath(argument); break;
                 case "--cache-root": value.CacheRoot = Path.GetFullPath(argument); break;
+                case "--report-directory": value.ReportDirectory = Path.GetFullPath(argument); break;
                 case "--render-preview": value.PreviewOutput = Path.GetFullPath(argument); break;
                 case "--runtime":
                     if (argument != "net8" && argument != "net10") throw new ArgumentException("Unknown runtime.");
@@ -75,10 +77,14 @@ internal sealed class SetupEngine
 {
     private readonly string moduleRoot;
     private readonly SetupOptions options;
+    internal readonly SetupLog Log = new SetupLog();
 
     internal SetupEngine(SetupOptions options)
     {
         this.options = options;
+        Log.Write("Extract", "begin", "started", null);
+        try
+        {
         string basePath = options.CacheRoot ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Bright.Vision", "SetupCache");
         // Every run owns a new folder. Only embedded entries are written there.
@@ -103,6 +109,9 @@ internal sealed class SetupEngine
         }
         if (!File.Exists(Path.Combine(moduleRoot, "Invoke-BrightVisionSetup.ps1")))
             throw new InvalidDataException("Embedded installer module is missing.");
+        Log.Write("Extract", "complete", "succeeded", null);
+        }
+        catch (Exception error) { Log.Write("Extract", "complete", "failed", error); throw; }
     }
 
     private static string Literal(string value) { return "'" + value.Replace("'", "''") + "'"; }
@@ -114,16 +123,26 @@ internal sealed class SetupEngine
 
     internal Dictionary<string, object> Run(string action, string[] years, bool replaceLegacy)
     {
-        string command = "& " + Literal(Path.Combine(moduleRoot, "Invoke-BrightVisionSetup.ps1")) + " -Action " + Literal(action);
+        Log.Write(action, "begin", "started", null);
+        try { return RunCore(action, years, replaceLegacy); }
+        catch (Exception error) { Log.Write(action, "complete", "failed", error); throw; }
+    }
+
+    private Dictionary<string, object> RunCore(string action, string[] years, bool replaceLegacy)
+    {
+        bool diagnostic = action == "Diagnose";
+        string command = "& " + Literal(Path.Combine(moduleRoot, diagnostic ? "Collect-BrightVisionDiagnostics.ps1" : "Invoke-BrightVisionSetup.ps1"));
+        if (!diagnostic) command += " -Action " + Literal(action);
+        if (diagnostic && options.ReportDirectory != null) command += " -OutputDirectory " + Literal(options.ReportDirectory);
         if (years != null && years.Length > 0)
         {
             List<string> quoted = new List<string>();
             foreach (string year in years) quoted.Add(Literal(year));
-            command += " -RevitVersions @(" + String.Join(",", quoted.ToArray()) + ")";
+            command += (diagnostic ? " -RevitYear @(" : " -RevitVersions @(") + String.Join(",", quoted.ToArray()) + ")";
         }
-        if (options.AddinsRoot != null) command += " -AddinsRoot " + Literal(options.AddinsRoot);
-        if (options.Runtime != null) command += " -Runtime " + Literal(options.Runtime);
-        command += " -ReplaceLegacy:$" + (replaceLegacy ? "true" : "false");
+        if (options.AddinsRoot != null) command += (diagnostic ? " -UserAddinsRoot " : " -AddinsRoot ") + Literal(options.AddinsRoot);
+        if (!diagnostic && options.Runtime != null) command += " -Runtime " + Literal(options.Runtime);
+        if (!diagnostic) command += " -ReplaceLegacy:$" + (replaceLegacy ? "true" : "false");
         ProcessStartInfo start = new ProcessStartInfo();
         start.FileName = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe");
         start.Arguments = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " +
@@ -148,8 +167,38 @@ internal sealed class SetupEngine
             catch { throw new InvalidOperationException("安装模块未返回有效结果。\r\n" + text + "\r\n" + stderr.Result); }
             if (process.ExitCode != 0 || !(bool)response["success"])
                 throw new InvalidOperationException(response.ContainsKey("message") ? (string)response["message"] : stderr.Result);
+            Log.Write(action, "complete", "succeeded", null);
             return response;
         }
+    }
+}
+
+// Installer outcomes survive closing the window. Logging is best effort and
+// never changes install ownership, process guards, or the original exception.
+internal sealed class SetupLog
+{
+    internal string FilePath { get; private set; }
+    internal SetupLog() : this(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Bright.Vision", "Logs", "Setup")) { }
+    internal SetupLog(string root)
+    {
+        try
+        {
+            Directory.CreateDirectory(root);
+            FilePath = Path.Combine(root, "setup-" + DateTime.UtcNow.ToString("yyyyMMddTHHmmssfffZ") + "-" + Guid.NewGuid().ToString("N") + ".log");
+            using (FileStream file = new FileStream(FilePath, FileMode.CreateNew, FileAccess.Write, FileShare.Read)) { }
+        }
+        catch { FilePath = null; }
+    }
+    internal void Write(string action, string stage, string status, Exception error)
+    {
+        try
+        {
+            if (FilePath == null) return;
+            string line = new JavaScriptSerializer().Serialize(new { utc = DateTime.UtcNow.ToString("o"), action = action, stage = stage, status = status,
+                errorType = error == null ? null : error.GetType().FullName, errorMessage = error == null ? null : error.ToString() });
+            File.AppendAllText(FilePath, line + Environment.NewLine, new UTF8Encoding(false));
+        }
+        catch { }
     }
 }
 
@@ -177,6 +226,7 @@ internal sealed class SetupForm : Form
     private readonly Button install = new Button();
     private readonly Button uninstall = new Button();
     private readonly Button refresh = new Button();
+    private readonly Button diagnose = new Button();
     private readonly CheckBox replaceLegacy = new CheckBox();
     private bool busy;
 
@@ -207,16 +257,23 @@ internal sealed class SetupForm : Form
     internal SetupForm(SetupEngine engine)
     {
         this.engine = engine;
-        Text = "BV · 崛亮视觉 · Bright Vision · Revit 插件安装 1.11.0";
+        Text = "BV · BRIGHT VISION · Revit 插件安装 1.15.0";
         Font = new Font("Microsoft YaHei UI", 10F);
         BackColor = Color.FromArgb(246, 248, 251);
         StartPosition = FormStartPosition.CenterScreen;
         ClientSize = new Size(720, 575);
         MinimumSize = new Size(720, 610);
         AutoScaleMode = AutoScaleMode.Dpi;
-        Label title = new Label { Text = "BV · bright vision", Font = new Font("Segoe UI", 26F, FontStyle.Bold),
-            ForeColor = Color.FromArgb(22, 43, 70), AutoSize = true, Location = new Point(28, 22) };
-        Label detail = new Label { Text = "Revit 模型导出插件\r\n自动识别 Revit 2015–2026，按实际 .NET 运行时匹配插件。", AutoSize = true, Location = new Point(32, 84) };
+        Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        Bitmap headerImage;
+        using (Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("BrightVision.Brand.png"))
+        using (Bitmap image = new Bitmap(stream)) headerImage = new Bitmap(image);
+        PictureBox brandMark = new PictureBox { Image = headerImage, SizeMode = PictureBoxSizeMode.Zoom, Location = new Point(28, 24), Size = new Size(52, 52) };
+        Controls.Add(brandMark);
+        FormClosed += delegate { brandMark.Image.Dispose(); };
+        Label title = new Label { Text = "BRIGHT VISION", Font = new Font("Segoe UI", 26F, FontStyle.Bold),
+            ForeColor = Color.FromArgb(8, 43, 80), AutoSize = true, Location = new Point(92, 22) };
+        Label detail = new Label { Text = "Revit 导出与土建工作台插件 · 当前 Windows 账户\r\n选择年份后点击“安装插件”；完成后重开 Revit，进入 BV 页签。", AutoSize = true, Location = new Point(32, 84) };
         versions.SetBounds(32, 145, 656, 160);
         versions.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
         versions.CheckOnClick = true;
@@ -228,17 +285,19 @@ internal sealed class SetupForm : Form
         install.BackColor = Color.FromArgb(32, 91, 184); install.ForeColor = Color.White;
         install.FlatStyle = FlatStyle.Flat;
         uninstall.Text = "卸载插件"; uninstall.SetBounds(198, 355, 152, 42);
+        diagnose.Text = "保存诊断"; diagnose.SetBounds(364, 355, 152, 42);
         refresh.Text = "重新检测"; refresh.SetBounds(536, 355, 152, 42);
         refresh.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         status.SetBounds(32, 417, 656, 124);
         status.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
         status.Multiline = true; status.ReadOnly = true; status.ScrollBars = ScrollBars.Vertical;
         status.BackColor = Color.White; status.BorderStyle = BorderStyle.FixedSingle;
-        Controls.AddRange(new Control[] { title, detail, versions, replaceLegacy, install, uninstall, refresh, status });
+        Controls.AddRange(new Control[] { title, detail, versions, replaceLegacy, install, uninstall, diagnose, refresh, status });
         AcceptButton = install;
         install.Click += async delegate { await Apply("Install"); };
         uninstall.Click += async delegate { await Apply("Uninstall"); };
         refresh.Click += async delegate { await Detect(false); };
+        diagnose.Click += async delegate { await Diagnose(); };
         Shown += async delegate { await Detect(false); };
         FormClosing += delegate(object sender, FormClosingEventArgs e) { if (busy) e.Cancel = true; };
         UpdateButtons();
@@ -252,6 +311,7 @@ internal sealed class SetupForm : Form
         install.Enabled = !busy && detected && !invalidInstall;
         uninstall.Enabled = !busy && managed;
         refresh.Enabled = !busy;
+        diagnose.Enabled = !busy;
         versions.Enabled = !busy;
         replaceLegacy.Enabled = !busy;
     }
@@ -279,7 +339,7 @@ internal sealed class SetupForm : Form
         }
         if (!preserveMessage) status.Text = versions.Items.Count == 0 ?
             "未检测到 Revit 2015–2026。安装 Revit 后可重新检测。" :
-            "已勾选检测到且有匹配插件的版本。安装前请关闭 Revit。\r\n独立导出无需原引擎；旧入口及桥接会备份。重启后进入 BV → bright vision。";
+            "尚未执行安装：已勾选检测到且有匹配插件的版本，请先退出 Revit，再点击“安装插件”。\r\n只为当前 Windows 账户注册；未出现 BV 时可点击“保存诊断”，无需关闭 Revit。";
         UpdateButtons();
     }
 
@@ -317,12 +377,25 @@ internal sealed class SetupForm : Form
                     messages.Add("已将原桥接的注册、DLL 与所有权记录移出插件目录并备份；当前使用独立导出器。");
             }
             foreach (object warning in (IEnumerable)reply["warnings"]) messages.Add(warning.ToString());
-            if (action == "Install") messages.Add("注册完成。请重启 Revit，在 BV 页签 → bright vision 面板使用本地导出。");
+            if (action == "Install") messages.Add("当前账户注册完成。请重开 Revit，在 BV → BRIGHT VISION 使用；如自定义页签已满，请看“附加模块”中的 BRIGHT VISION 面板。");
             status.Text = String.Join("\r\n", messages.ToArray());
         }
         catch (Exception error) { status.Text = "操作未完成：\r\n" + FriendlyError(error.Message); }
         finally { busy = false; }
         await Detect(true);
+    }
+
+    private async Task Diagnose()
+    {
+        busy = true; UpdateButtons();
+        status.Text = "正在保存只读诊断：不安装插件、不读取模型，也不上传数据…";
+        try
+        {
+            Dictionary<string, object> result = await Task.Run(() => engine.Run("Diagnose", null));
+            status.Text = "诊断已保存：\r\n" + result["summaryPath"] + "\r\n请打开摘要，按提示核对；把摘要文字发给支持人员即可。";
+        }
+        catch (Exception error) { status.Text = "诊断未完成：\r\n" + FriendlyError(error.Message); }
+        finally { busy = false; UpdateButtons(); }
     }
 }
 

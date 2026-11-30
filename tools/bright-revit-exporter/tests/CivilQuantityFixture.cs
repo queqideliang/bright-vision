@@ -61,6 +61,7 @@ internal static class CivilQuantityFixture
     {
         try
         {
+            TestBasicQuantities();
             CivilElementRecord empty = new CivilElementRecord(); CivilSnapshot snapshot = Snapshot();
             Check(empty.Issues != null && snapshot.Elements != null && snapshot.Exclusions != null && snapshot.Notices != null, "Default lists must be initialized.");
             Check(empty.Length.Status == "missing" && !empty.Length.Value.HasValue && empty.Length.Unit == "m", "Default metric fabricated zero or lost its unit.");
@@ -180,5 +181,49 @@ internal static class CivilQuantityFixture
             return 0;
         }
         catch (Exception error) { Console.Error.WriteLine(error.ToString()); return 1; }
+    }
+
+    private static void TestBasicQuantities()
+    {
+        CivilElementRecord w1 = Item("BW1", "wall", "L1", "一层", 0), w2 = Item("BW2", "wall", "L2", "二层", 2.75), w3 = Item("BW3", "wall", "L1", "一层", 1);
+        w1.TypeId = w2.TypeId = "T1"; w1.TypeUniqueId = w2.TypeUniqueId = "type-one";
+        w3.TypeId = "T2"; w3.TypeUniqueId = "type-two"; w1.TypeName = w2.TypeName = w3.TypeName = "同名类型";
+        w3.Volume = State("missing", "m3");
+        CivilElementRecord beam = Item("BB1", "beam", "L1", "一层", 3); beam.Area = State("not-applicable", "m2");
+        CivilElementRecord floor = Item("BF1", "floor", "L1", "一层", 5); floor.Length = State("not-applicable", "m");
+        CivilElementRecord c1 = Item("BC1", "structural-column", "L1", "一层", 4), c2 = Item("BC2", "architectural-column", "L1", "一层", 6);
+        foreach (CivilElementRecord c in new[] { c1, c2 }) { c.Length = State("not-applicable", "m"); c.Area = State("not-applicable", "m2"); }
+        CivilElementRecord unsupported = Item("BR1", "review", "L1", "一层", 999); unsupported.Supported = false; unsupported.ExclusionReason = "未支持";
+        List<CivilElementRecord> records = new List<CivilElementRecord> { w1, w2, w3, beam, floor, c1, c2, unsupported };
+        List<CivilBasicQuantityRow> rows = CivilBasicQuantities.Overview(records);
+        Check(rows.Count == 4 && String.Join(",", rows.Select(r => r.Code)) == "wall,beam,floor,column", "Basic overview always has the four agreed categories.");
+        CivilElementRecord uppercase = Item("CAP1", "WALL", "L1", "一层", 1);
+        Check(CivilBasicQuantities.Overview(new[] { uppercase })[0].Summary.SupportedCount == 1, "Overview category identity agrees with the schedule's case-insensitive contract.");
+        Check(rows[0].Summary.Count == 3 && rows[0].Summary.Volume.Value == 2.75 && rows[0].Summary.Volume.Available == 2 && rows[0].Summary.Volume.Missing == 1, "Wall subtotal must include a real zero and disclose the missing volume.");
+        Check(CivilBasicQuantities.State(rows[0].Summary.Volume).Contains("部分"), "A partial subtotal must never claim complete coverage.");
+        Check(rows[3].Summary.Count == 2 && rows[3].Summary.Volume.Value == 10, "The column overview combines architectural and structural columns without losing source records.");
+        Check(rows[3].Elements.Select(e => e.KindCode).Distinct().Count() == 2 && rows[3].Summary.Length.NotApplicable == 2, "Column subtypes and nonapplicable lengths remain distinct.");
+        Check(CivilSchedule.Summarize(rows.SelectMany(r => r.Elements)).Volume.Value == 20.75, "Unsupported quantities must not leak into four-category sums.");
+        Check(CivilBasicQuantities.Overview(new CivilElementRecord[0]).All(r => r.Summary.Count == 0 && !r.Summary.Volume.Value.HasValue), "Empty categories must not fabricate a zero quantity.");
+        List<CivilScheduleRow> types = CivilSchedule.BuildRows(new[] { w1, w2, w3 }, "type");
+        Check(types.Count == 2 && types.Any(r => r.Count == 2), "Native type identity groups the same type across floors and separates same-name types.");
+        Check(CivilSchedule.BuildRows(new[] { w1, w2, w3 }, "level-type").Count == 3, "Floor and type summaries use stable level and type identities.");
+        CivilElementRecord unknown1 = Item("BU1", "wall", "L1", "一层", 1), unknown2 = Item("BU2", "wall", "L1", "一层", 2);
+        unknown1.TypeName = unknown2.TypeName = "未证明的同名类型";
+        Check(CivilSchedule.BuildRows(new[] { unknown1, unknown2 }, "type").Count == 2, "Missing type identity cannot merge unrelated objects by name.");
+        CivilSnapshot snapshot = Snapshot(); snapshot.ModelTitle = "=MODEL()"; snapshot.Elements = records;
+        snapshot.Exclusions.Add(new CivilExclusion { ElementId = "EX-1", Name = "未计入来源", Reason = "范围排除" });
+        Dictionary<string, string> contents = CivilBasicQuantities.BuildContents(snapshot, records, "=FILTER()");
+        Check(contents.Count == 7 && contents.Keys.All(name => !name.Contains("/") && !name.Contains("\\")), "Report package has seven fixed local entry names.");
+        List<List<string>> parsed = ParseCsv(contents["01-四类数量汇总.csv"]);
+        int heading = parsed.FindIndex(r => r.Count > 0 && r[0] == "类别");
+        Check(heading >= 0 && parsed.Skip(heading + 1).Count() == 4, "Summary CSV must expose exactly four category rows.");
+        int volumeIndex = parsed[heading].IndexOf("原生体积(m3)");
+        Check(parsed[heading + 1][volumeIndex] == "2.75" && parsed[heading + 4][volumeIndex] == "10", "Exported category totals must equal the overview values.");
+        Check(parsed.Any(r => r.Count == 2 && r[0] == "模型" && r[1] == "'=MODEL()") && parsed.Any(r => r.Count == 2 && r[0] == "当前筛选" && r[1] == "'=FILTER()"), "Summary metadata uses the same spreadsheet formula protection as details.");
+        Check(contents["06-问题与排除清单.csv"].Contains("EX-1") && contents["06-问题与排除清单.csv"].Contains("BW3"), "Problem delivery retains global exclusions and filtered missing quantities.");
+        Dictionary<string, string> filtered = CivilBasicQuantities.BuildContents(snapshot, new[] { w2 }, "仅 BW2");
+        Check(!filtered["02-构件明细.csv"].Contains("BW1") && filtered["06-问题与排除清单.csv"].Contains("EX-1"), "Filtering limits quantities but never conceals original scope exclusions.");
+        Check(contents["使用说明.txt"].Contains("BV.Civil.BasicQuantities/1") && contents["使用说明.txt"].Contains("不执行地区规则"), "Delivery identifies its native-quantity basis and report version.");
     }
 }

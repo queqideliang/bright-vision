@@ -41,6 +41,8 @@ namespace BrightVision.Civil
         public string KindName { get; set; }
         public string Family { get; set; }
         public string TypeName { get; set; }
+        public string TypeId { get; set; }
+        public string TypeUniqueId { get; set; }
         public string LevelId { get; set; }
         public string LevelName { get; set; }
         public string RawLevelId { get; set; }
@@ -64,6 +66,7 @@ namespace BrightVision.Civil
         {
             ElementId = UniqueId = Name = Category = KindCode = KindName = Family = TypeName = LevelId = LevelName = PhaseStatus = DesignOptionName = ExclusionReason = String.Empty;
             RawLevelId = RawLevelName = LevelUniqueId = LevelSource = QuantityLevelId = QuantityLevelName = SegmentId = SegmentName = String.Empty;
+            TypeId = TypeUniqueId = String.Empty;
             Issues = new List<string>();
             ProjectIssues = new List<string>();
             Length = new CivilMetric { Unit = "m" };
@@ -196,7 +199,8 @@ namespace BrightVision.Civil
             List<string> order = new List<string>();
             foreach (CivilElementRecord element in records)
             {
-                string key = mode == "kind" ? "kind:" + Part(KindCode(element)) : mode == "quantity-level" ? "quantity-level:" + Part(element.QuantityLevelId) + Part(KindCode(element))
+                string key = mode == "type" ? "type:" + Part(KindCode(element)) + TypeKey(element) : mode == "level-type" ? "level-type:" + Part(ValidLevelId(element.LevelId)) + Part(KindCode(element)) + TypeKey(element)
+                    : mode == "kind" ? "kind:" + Part(KindCode(element)) : mode == "quantity-level" ? "quantity-level:" + Part(element.QuantityLevelId) + Part(KindCode(element))
                     : mode == "segment" ? "segment:" + Part(element.SegmentId) + Part(KindCode(element)) : "level:" + Part(ValidLevelId(element.LevelId)) + Part(KindCode(element));
                 List<CivilElementRecord> group;
                 if (!groups.TryGetValue(key, out group)) { group = new List<CivilElementRecord>(); groups.Add(key, group); order.Add(key); }
@@ -205,7 +209,8 @@ namespace BrightVision.Civil
             foreach (string key in order)
             {
                 CivilElementRecord first = groups[key][0];
-                string label = mode == "kind" ? KindName(first) : (mode == "quantity-level" ? QuantityLevelName(first) : mode == "segment" ? SegmentName(first) : LevelName(first)) + " · " + KindName(first);
+                string label = mode == "type" ? KindName(first) + " · " + TypeLabel(first) : mode == "level-type" ? LevelName(first) + " · " + KindName(first) + " · " + TypeLabel(first)
+                    : mode == "kind" ? KindName(first) : (mode == "quantity-level" ? QuantityLevelName(first) : mode == "segment" ? SegmentName(first) : LevelName(first)) + " · " + KindName(first);
                 result.Add(Row(key, label, groups[key]));
             }
             return result;
@@ -233,7 +238,7 @@ namespace BrightVision.Civil
             CsvLine(csv, "读取修订号", snapshot.Revision.ToString(CultureInfo.InvariantCulture));
             CsvLine(csv, "来源", "Revit 原生实例参数；不代表地区清单、定额、模板量或建筑面积");
             CsvLine(csv, "楼层口径", "前部历史“原始楼层”列为解析后的原生参照楼层；原始 Element.LevelId/Name 见末尾原始字段，参照层解析来源（LevelSource）说明解析依据。");
-            CsvLine(csv, "分组", mode == "element" ? "按构件" : mode == "kind" ? "按业务类别" : mode == "quantity-level" ? "按计量层和业务类别" : mode == "segment" ? "按施工段和业务类别" : "按原始楼层和业务类别");
+            CsvLine(csv, "分组", mode == "type" ? "按业务类别和类型" : mode == "level-type" ? "按原生楼层、业务类别和类型" : mode == "element" ? "按构件" : mode == "kind" ? "按业务类别" : mode == "quantity-level" ? "按计量层和业务类别" : mode == "segment" ? "按施工段和业务类别" : "按原始楼层和业务类别");
             CsvLine(csv, "导出范围", "当前传入的筛选记录集合；具体来源标识见量表");
             CsvLine(csv, "当前记录数", total.Count.ToString(CultureInfo.InvariantCulture));
             CsvLine(csv, "当前受支持记录数", total.SupportedCount.ToString(CultureInfo.InvariantCulture));
@@ -255,6 +260,7 @@ namespace BrightVision.Civil
                 foreach (string suffix in new[] { "有效数", "缺失数", "无效数", "读取失败数", "不适用数", "合计溢出", "来源与状态" }) heading.Add(metric + suffix);
             }
             heading.AddRange(new[] { "计量工程标识", "计量工程名称", "计量工程修订号", "计量层标识", "计量层", "施工段标识", "施工段", "原始Element.LevelId", "原始Element.LevelName", "参照层UniqueId", "参照层解析来源", "工程设置问题" });
+            heading.AddRange(new[] { "族", "类型", "类型ElementId", "类型UniqueId" });
             CsvLine(csv, heading.ToArray());
             foreach (CivilScheduleRow row in rows)
             {
@@ -270,6 +276,7 @@ namespace BrightVision.Civil
                     Join(row, element => element.QuantityLevelId), row.QuantityLevelName, Join(row, element => element.SegmentId), row.SegmentName,
                     Join(row, element => element.RawLevelId), Join(row, element => element.RawLevelName), Join(row, element => element.LevelUniqueId),
                     Join(row, element => element.LevelSource), Join(row, element => String.Join("；", element.ProjectIssues ?? new List<string>())) });
+                fields.AddRange(new[] { Join(row, element => element.Family), Join(row, element => element.TypeName), Join(row, element => element.TypeId), Join(row, element => element.TypeUniqueId) });
                 CsvLine(csv, fields.ToArray());
             }
             if (snapshot.Exclusions != null && snapshot.Exclusions.Count > 0)
@@ -316,9 +323,18 @@ namespace BrightVision.Civil
         private static string Mode(string value)
         {
             value = String.IsNullOrWhiteSpace(value) ? "element" : value;
-            if (value != "element" && value != "kind" && value != "level" && value != "quantity-level" && value != "segment") throw new ArgumentException("Unknown civil quantity group mode.", "groupMode");
+            if (value != "element" && value != "kind" && value != "level" && value != "quantity-level" && value != "segment" && value != "type" && value != "level-type") throw new ArgumentException("Unknown civil quantity group mode.", "groupMode");
             return value;
         }
+        private static string TypeKey(CivilElementRecord element)
+        {
+            if (!String.IsNullOrWhiteSpace(element.TypeUniqueId)) return "uid:" + Part(element.TypeUniqueId);
+            if (!String.IsNullOrWhiteSpace(element.TypeId) && element.TypeId != "-1") return "id:" + Part(element.TypeId);
+            // Missing native type identity is never merged by a display name.
+            return "unresolved:" + Part(element.UniqueId) + Part(element.ElementId);
+        }
+        private static string TypeLabel(CivilElementRecord element)
+        { return (String.IsNullOrWhiteSpace(element.Family) ? "" : element.Family + " / ") + (String.IsNullOrWhiteSpace(element.TypeName) ? "类型未确定" : element.TypeName); }
 
         private static CivilMetric Metric(CivilElementRecord element, string key) { return key == "length" ? element.Length : key == "area" ? element.Area : element.Volume; }
         private static string Unit(string key) { return key == "length" ? "m" : key == "area" ? "m2" : "m3"; }
@@ -413,7 +429,7 @@ namespace BrightVision.Civil
         }
 
         private static string Number(double value) { return value == 0 ? "0" : value.ToString("R", CultureInfo.InvariantCulture); }
-        private static void CsvLine(StringBuilder csv, params string[] fields)
+        internal static void CsvLine(StringBuilder csv, params string[] fields)
         {
             for (int index = 0; index < fields.Length; index++)
             {
@@ -424,6 +440,118 @@ namespace BrightVision.Civil
                 csv.Append('"').Append(value.Replace("\"", "\"\"")).Append('"');
             }
             csv.Append("\r\n");
+        }
+    }
+
+    internal sealed class CivilBasicQuantityRow
+    {
+        public string Code { get; set; }
+        public string Name { get; set; }
+        public CivilScheduleRow Summary { get; set; }
+        public int IssueCount { get; set; }
+        public List<CivilElementRecord> Elements { get; set; }
+    }
+
+    // A reviewable first delivery based on native parameters. No geometry,
+    // regional deductions or pricing are inferred from these quantities.
+    internal static class CivilBasicQuantities
+    {
+        internal const string ReportId = "BV.Civil.BasicQuantities/1";
+        internal static List<CivilBasicQuantityRow> Overview(IEnumerable<CivilElementRecord> elements)
+        {
+            List<CivilElementRecord> records = (elements ?? new CivilElementRecord[0]).Where(e => e != null).ToList();
+            List<CivilBasicQuantityRow> result = new List<CivilBasicQuantityRow>();
+            string[] codes = { "wall", "beam", "floor", "column" }, names = { "墙", "梁", "板", "柱" };
+            for (int index = 0; index < codes.Length; index++)
+            {
+                string code = codes[index];
+                List<CivilElementRecord> group = records.Where(e => code == "column"
+                    ? String.Equals(e.KindCode, "structural-column", StringComparison.OrdinalIgnoreCase) || String.Equals(e.KindCode, "architectural-column", StringComparison.OrdinalIgnoreCase)
+                    : String.Equals(e.KindCode, code, StringComparison.OrdinalIgnoreCase)).ToList();
+                result.Add(new CivilBasicQuantityRow { Code = code, Name = names[index], Elements = group,
+                    Summary = CivilSchedule.Summarize(group), IssueCount = CivilSchedule.Filter(group, "", "", "", true).Count });
+            }
+            return result;
+        }
+
+        internal static string State(CivilMetricSummary metric)
+        {
+            if (metric.Overflow) return "合计溢出，须核查";
+            int failed = metric.Missing + metric.Invalid + metric.Unavailable;
+            if (metric.Available > 0) return failed > 0 ? "部分有效（有缺项）" : "有效";
+            if (failed > 0) return "无有效值（有缺项）";
+            return metric.NotApplicable > 0 ? "不适用" : "无记录";
+        }
+
+        internal static Dictionary<string, string> BuildContents(CivilSnapshot snapshot, IEnumerable<CivilElementRecord> elements, string filters)
+        {
+            if (snapshot == null) throw new ArgumentNullException("snapshot");
+            List<CivilElementRecord> records = (elements ?? new CivilElementRecord[0]).Where(e => e != null).ToList();
+            List<CivilBasicQuantityRow> overview = Overview(records);
+            StringBuilder summary = new StringBuilder();
+            Metadata(summary, snapshot, filters);
+            CivilSchedule.CsvLine(summary, "数量口径", "Revit 原生实例参数；墙/板面积与梁/柱数量分别列示；柱包含结构柱和建筑柱，明细与类型表分别保留类别。");
+            CivilSchedule.CsvLine(summary, "当前筛选对象数", records.Count.ToString(CultureInfo.InvariantCulture));
+            CivilSchedule.CsvLine(summary, "受支持对象数", CivilSchedule.Summarize(records).SupportedCount.ToString(CultureInfo.InvariantCulture));
+            CivilSchedule.CsvLine(summary, "需核查对象数", CivilSchedule.Filter(records, "", "", "", true).Count.ToString(CultureInfo.InvariantCulture));
+            CivilSchedule.CsvLine(summary, "范围排除对象数", (snapshot.Exclusions == null ? 0 : snapshot.Exclusions.Count).ToString(CultureInfo.InvariantCulture));
+            CivilSchedule.CsvLine(summary, "根文档外链接实例数（未纳入）", snapshot.LinkInstanceCount.ToString(CultureInfo.InvariantCulture));
+            CivilSchedule.CsvLine(summary);
+            List<string> header = new List<string> { "类别", "已识别对象数", "纳入数量对象数", "需核查对象数" };
+            foreach (string metric in new[] { "长度(m)", "面积(m2)", "体积(m3)" })
+                header.AddRange(new[] { "原生" + metric, metric + "状态", metric + "有效数", metric + "缺失数", metric + "无效数", metric + "读取失败数", metric + "不适用数" });
+            CivilSchedule.CsvLine(summary, header.ToArray());
+            foreach (CivilBasicQuantityRow row in overview)
+            {
+                List<string> fields = new List<string> { row.Name, row.Summary.Count.ToString(CultureInfo.InvariantCulture), row.Summary.SupportedCount.ToString(CultureInfo.InvariantCulture), row.IssueCount.ToString(CultureInfo.InvariantCulture) };
+                foreach (CivilMetricSummary metric in new[] { row.Summary.Length, row.Summary.Area, row.Summary.Volume })
+                    fields.AddRange(new[] { metric.Value.HasValue ? metric.Value.Value.ToString("R", CultureInfo.InvariantCulture) : "", row.Summary.Count > 0 && row.Summary.SupportedCount == 0 ? "未纳入数量" : State(metric),
+                        metric.Available.ToString(CultureInfo.InvariantCulture), metric.Missing.ToString(CultureInfo.InvariantCulture), metric.Invalid.ToString(CultureInfo.InvariantCulture),
+                        metric.Unavailable.ToString(CultureInfo.InvariantCulture), metric.NotApplicable.ToString(CultureInfo.InvariantCulture) });
+                CivilSchedule.CsvLine(summary, fields.ToArray());
+            }
+
+            StringBuilder issues = new StringBuilder(); Metadata(issues, snapshot, filters);
+            CivilSchedule.CsvLine(issues, "问题范围", "构件检查跟随当前筛选；读取范围排除项始终完整保留，不纳入数量合计。");
+            CivilSchedule.CsvLine(issues); CivilSchedule.CsvLine(issues, "来源", "ElementId", "UniqueId", "构件", "业务类别", "问题或排除原因");
+            foreach (CivilScheduleRow row in CivilSchedule.BuildRows(records, "element"))
+                if (!String.IsNullOrEmpty(row.Issues))
+                    CivilSchedule.CsvLine(issues, "筛选构件", row.Elements[0].ElementId, row.Elements[0].UniqueId, row.Label, row.KindName, row.Issues);
+            if (snapshot.Exclusions != null) foreach (CivilExclusion item in snapshot.Exclusions)
+                if (item != null) CivilSchedule.CsvLine(issues, "读取范围排除", item.ElementId, "", item.Name, "", item.Reason);
+            foreach (string notice in (snapshot.Notices ?? new List<string>()).Concat(snapshot.ProjectNotices ?? new List<string>()))
+                CivilSchedule.CsvLine(issues, "范围提示", "", "", "", "", notice);
+
+            Dictionary<string, string> contents = new Dictionary<string, string>(StringComparer.Ordinal);
+            contents.Add("01-四类数量汇总.csv", summary.ToString());
+            foreach (string[] table in new[] { new[] { "02-构件明细.csv", "element" }, new[] { "03-楼层分类汇总.csv", "level" },
+                new[] { "04-类型分类汇总.csv", "type" }, new[] { "05-楼层类型汇总.csv", "level-type" } })
+                contents.Add(table[0], CivilSchedule.ToCsv(snapshot, records, table[1]));
+            contents.Add("06-问题与排除清单.csv", issues.ToString());
+            contents.Add("使用说明.txt", "BRIGHT VISION · 墙梁板柱基础数量\r\n报告格式：" + ReportId
+                + "\r\n模型：" + snapshot.ModelTitle + "\r\n读取时间 UTC：" + snapshot.CapturedAtUtc + "\r\n筛选：" + (filters ?? "")
+                + "\r\n\r\n先看四类汇总及问题清单，再用楼层/类型表复核；通过 ElementId 和 UniqueId 回到构件明细。\r\n"
+                + "CSV 为 UTF-8，可在 Excel 中打开。汇总仅包含有效的原生参数；有缺项时保留有效小计和覆盖数。空值不代表零，不适用另列。\r\n"
+                + "墙：长度、面积、体积；梁：长度、体积；板：面积、体积；柱：体积。结构柱和建筑柱在明细中分别保留。\r\n"
+                + "同名类型按原生类型身份分组；缺少身份的类型逐构件保留。楼层采用原生参照层，跨层构件不进行几何切量。\r\n"
+                + "整构件原生参数可能已经反映 Revit 洞口和连接，不能据此再次扣减；本报告不执行地区规则、模板/抹灰量或计价。\r\n"
+                + "范围外链接、排除项和未支持对象不计入合计。报告是本次读取的静态快照，模型修改后须重新读取和导出。\r\n");
+            return contents;
+        }
+
+        private static void Metadata(StringBuilder csv, CivilSnapshot snapshot, string filters)
+        {
+            CivilSchedule.CsvLine(csv, "产品", "BRIGHT VISION · 墙梁板柱基础数量");
+            CivilSchedule.CsvLine(csv, "报告格式", ReportId);
+            CivilSchedule.CsvLine(csv, "模型", snapshot.ModelTitle);
+            CivilSchedule.CsvLine(csv, "来源文档标识", snapshot.DocumentScope);
+            CivilSchedule.CsvLine(csv, "来源文件路径", snapshot.SourcePath);
+            CivilSchedule.CsvLine(csv, "读取时间（UTC）", snapshot.CapturedAtUtc);
+            CivilSchedule.CsvLine(csv, "读取修订号", snapshot.Revision.ToString(CultureInfo.InvariantCulture));
+            CivilSchedule.CsvLine(csv, "读取范围", snapshot.ScopeLabel);
+            CivilSchedule.CsvLine(csv, "阶段", snapshot.PhaseLabel);
+            CivilSchedule.CsvLine(csv, "设计选项", snapshot.DesignOptionLabel);
+            CivilSchedule.CsvLine(csv, "当前筛选", filters);
         }
     }
 }

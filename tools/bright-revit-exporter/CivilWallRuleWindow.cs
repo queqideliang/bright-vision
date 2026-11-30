@@ -1,4 +1,4 @@
-// Copyright 2026 崛亮视觉 (Bright Vision). SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 BRIGHT VISION. SPDX-License-Identifier: Apache-2.0
 using System;
 using System.Globalization;
 using System.IO;
@@ -60,7 +60,7 @@ namespace BrightVision.Revit
             title.Children.Add(new Image { Source = Branding.Icon(32), Width = 36, Height = 36, Margin = new Thickness(0, 0, 10, 0) });
             StackPanel brand = new StackPanel();
             brand.Children.Add(new TextBlock { Text = "墙体规则模板", FontSize = 20, FontWeight = FontWeights.SemiBold });
-            brand.Children.Add(new TextBlock { Text = "崛亮视觉 · Bright Vision", FontSize = 11, Foreground = Brushes.DimGray });
+            brand.Children.Add(new TextBlock { Text = "BRIGHT VISION", FontSize = 11, Foreground = Brushes.DimGray });
             title.Children.Add(brand); heading.Children.Add(title);
             heading.Children.Add(new TextBlock {
                 Text = "项目约定默认模板，并非地区清单、定额或模板抹灰规则。",

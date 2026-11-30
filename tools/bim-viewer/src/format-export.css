@@ -1,0 +1,15 @@
+#format-export-dialog{width:min(560px,calc(100vw - 32px));max-height:85dvh;overflow:hidden}
+#format-export-dialog[open]{display:flex;flex-direction:column}
+#format-export-dialog>.dialog-heading{flex-shrink:0}
+.format-export-content{display:grid;grid-auto-rows:max-content;gap:14px;padding:22px;min-height:0;overflow:auto;overscroll-behavior:contain;font-size:13px;line-height:1.7}
+.format-export-content p{margin:0;overflow-wrap:anywhere}
+.format-export-content .tool-note{color:#6e8196;font-size:12px}
+.format-export-content .tool-field{display:grid;gap:6px;font-size:12px}
+.format-export-content select{padding:8px;border:1px solid #dce5ef;border-radius:5px;background:#fff}
+.format-export-actions{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.format-export-actions a{display:inline-flex;text-decoration:none;font-size:12px}
+#format-warnings{max-height:160px;overflow:auto;padding-left:20px;color:#786334;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+#format-status{white-space:pre-wrap;overflow-wrap:anywhere}
+#format-progress{width:100%}
+.viewer-toolbar{overflow-x:auto;overscroll-behavior-x:contain}
+.viewer-toolbar>button,.viewer-toolbar>.toolbar-group{flex-shrink:0}

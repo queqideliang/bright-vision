@@ -1,4 +1,4 @@
-// Copyright 2026 崛亮视觉 (Bright Vision). SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 BRIGHT VISION. SPDX-License-Identifier: Apache-2.0
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -203,7 +203,7 @@ namespace BrightVision.Civil
             List<CivilWallResult> rows = (selected ?? batch.Results).ToList();
             if (rows.Any(row => !batch.Results.Contains(row))) throw new InvalidDataException("报表记录不属于本次计算批次。");
             var text = new StringBuilder(); CivilSnapshot native = batch.Input.NativeSnapshot;
-            Csv(text, "产品", "崛亮视觉 · Bright Vision"); Csv(text, "方法", RuleId);
+            Csv(text, "产品", "BRIGHT VISION"); Csv(text, "方法", RuleId);
             Csv(text, "口径", "矩形基准体积减明确矩形洞口并集；项目约定，不是地区清单／定额。原生量单列，不再扣减。");
             Csv(text, "模型", native.ModelTitle); Csv(text, "来源文档标识", native.DocumentScope); Csv(text, "来源路径", native.SourcePath);
             Csv(text, "读取时间UTC", native.CapturedAtUtc); Csv(text, "模型修订", native.Revision); Csv(text, "范围", native.ScopeLabel);

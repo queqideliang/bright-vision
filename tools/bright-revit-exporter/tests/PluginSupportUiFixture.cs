@@ -1,4 +1,4 @@
-// Copyright 2026 崛亮视觉 (Bright Vision). SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 BRIGHT VISION. SPDX-License-Identifier: Apache-2.0
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -162,7 +162,7 @@ internal static class PluginSupportUiFixture
         Check(guide == userGuide && (!optionalWorkspaceTutorialPresent || guide == Normalize(File.ReadAllText(workspaceTutorial, Utf8))),
             "Required USER_GUIDE and any optional workspace tutorial equal the embedded guide");
         Window window = PluginHelpWindow.CreateWindow(); var list = Field<ListBox>(window, "navigation"); var reader = Field<FlowDocumentScrollViewer>(window, "reader");
-        Check(window.Icon != null && window.Title.Contains("崛亮视觉") && reader.IsSelectionEnabled && !reader.IsToolBarVisible, "Branded help uses a selectable readonly document");
+        Check(window.Icon != null && window.Title.Contains("BRIGHT VISION") && reader.IsSelectionEnabled && !reader.IsToolBarVisible, "Branded help uses a selectable readonly document");
         string[] sections = guide.Split(new[] { "\n## " }, StringSplitOptions.None).Skip(1).ToArray();
         Check(sections.Length == 10 && list.Items.Count == 10 && list.SelectedIndex == 0, "All ten help topics are available with an initial topic");
         for (int index = 0; index < sections.Length; index++)

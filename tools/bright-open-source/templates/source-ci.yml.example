@@ -24,7 +24,11 @@ jobs:
       - name: Verify release preparation tooling
         run: node --test tools/bright-open-source/tests/prepare-github-release.test.mjs
       - name: Verify civil wall evidence gates without Revit
-        run: node --test tools/bright-revit-exporter/tests/civil-wall-host-verifier.test.mjs
+        run: |
+          node --test tools/bright-revit-exporter/tests/civil-wall-host-verifier.test.mjs
+          node --test tools/bright-revit-exporter/tests/host/civil-wall-phase3-verifier.test.mjs
+      # These Node cases create synthetic evidence only. They do not run the
+      # live verifier against local run directories, load DLLs or launch Revit.
       - name: Install locked viewer dependencies
         working-directory: tools/bim-viewer
         run: npm ci
@@ -70,8 +74,26 @@ jobs:
         run: |
           & tools/bright-revit-exporter/tests/Test-CivilWallCalculation.ps1
           & tools/bright-revit-exporter/tests/Test-CivilWallReport.ps1
+      - name: Verify BV-owned versioned rules, project schema and sealed results
+        shell: powershell
+        run: |
+          & tools/bright-revit-exporter/tests/Test-CivilWallRuleTemplates.ps1
+          & tools/bright-revit-exporter/tests/Test-CivilWallProjectRules.ps1
+          & tools/bright-revit-exporter/tests/Test-CivilWallIntegrity.ps1
+          & tools/bright-revit-exporter/tests/Test-CivilWallRuleCalculation.ps1
+      - name: Verify actual-cutout contracts and reader policies with owned stand-ins
+        shell: powershell
+        run: |
+          & tools/bright-revit-exporter/tests/Test-CivilWallCutouts.ps1
+          & tools/bright-revit-exporter/tests/Test-CivilWallReader.ps1
+      - name: Verify BV rule editor using offscreen WPF without desktop input
+        shell: powershell
+        run: '& tools/bright-revit-exporter/tests/Test-CivilWallRuleUi.ps1'
       - name: Verify wall workbench in offscreen WPF without desktop input
         shell: powershell
         run: '& tools/bright-revit-exporter/tests/Test-CivilWallUi.ps1'
+      # Pure DLL fixtures resolve Windows system Framework/WPF references when
+      # no private reference cache exists. No Autodesk DLL, Test-CivilWallApi,
+      # real host acceptance launcher, installer or performance benchmark runs.
       # This test resolves gh.exe only to its own recording PowerShell script.
       # It never contacts GitHub, creates a tag, uploads or starts an installer.

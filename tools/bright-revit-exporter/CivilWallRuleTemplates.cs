@@ -1,4 +1,4 @@
-// Copyright 2026 崛亮视觉 (Bright Vision). SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 BRIGHT VISION. SPDX-License-Identifier: Apache-2.0
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -60,7 +60,7 @@ namespace BrightVision.Civil
         {
             return new CivilWallRuleTemplate {
                 TemplateId = "BV.Wall.ProjectGeometry", Name = "BV 项目几何核对",
-                Description = "崛亮视觉 · Bright Vision 自有项目约定；独立矩形基准与实际实体核对，允许经证明的矩形实际切洞；不是地区清单或定额规则。",
+                Description = "BRIGHT VISION 自有项目约定；独立矩形基准与实际实体核对，允许经证明的矩形实际切洞；不是地区清单或定额规则。",
                 MethodId = VolumeMethodId, AreaMethodId = ProjectionAreaMethodId,
                 OpeningPolicy = VerifiedRectCutout, JoinPolicy = RejectOverlap,
                 AbsoluteToleranceMetres3 = MaximumAbsoluteToleranceMetres3, RelativeTolerance = MaximumRelativeTolerance
@@ -72,7 +72,7 @@ namespace BrightVision.Civil
             CivilWallRuleTemplate value = Default();
             value.TemplateId = "BV.Wall.LegacyExplicitOpeningOnly";
             value.Name = "BV 原生矩形 Opening 核对";
-            value.Description = "崛亮视觉 · Bright Vision 自有项目约定；只接受明确的原生矩形 Opening，门窗族实际切洞不纳入本方案；不是地区清单或定额规则。";
+            value.Description = "BRIGHT VISION 自有项目约定；只接受明确的原生矩形 Opening，门窗族实际切洞不纳入本方案；不是地区清单或定额规则。";
             value.OpeningPolicy = NativeOpeningOnly;
             return value;
         }

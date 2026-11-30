@@ -1,4 +1,4 @@
-// Copyright 2026 崛亮视觉 (Bright Vision). SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 BRIGHT VISION. SPDX-License-Identifier: Apache-2.0
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -113,7 +113,7 @@ internal static class CivilWallJoinUiFixture
     }
     private static void Basic(string output)
     {
-        var fixture=new Fixture(output);var window=fixture.MakeWindow();Check(window.Title.Contains("崛亮视觉")&&window.Icon!=null,"Company and BV branding visible");Check(Refuses(()=>window.BuildCurrentCsv())&&!window.PrepareFocus(),"Unread window has no CSV/focus");
+        var fixture=new Fixture(output);var window=fixture.MakeWindow();Check(window.Title.Contains("BRIGHT VISION")&&window.Icon!=null,"Company and BV branding visible");Check(Refuses(()=>window.BuildCurrentCsv())&&!window.PrepareFocus(),"Unread window has no CSV/focus");
         window.ReadComponents();var firstBundle=fixture.LastBundle;var nativeFingerprint=CivilWallBatchIntegrity.FactsFingerprint(firstBundle.NativeSnapshot);Check(fixture.Reads==1&&Field<DataGrid>(window,"components").Items.Count==2,"Read displays both complete components");Check(window.LastBatch==null&&!window.CheckFreshness(),"Read alone does not invent a calculation");
         Check(Refuses(()=>window.Calculate())&&window.LastBatch==null,"Multiwall components require explicit complete plans");
         var incomplete=CivilWallJoinPlans.Create(firstBundle.Components[0].Binding,new[]{"A"},"漏掉依赖");Check(Refuses(()=>window.SetPlan(Component0,incomplete)),"Partial priority plan cannot omit unrequested neighbor");

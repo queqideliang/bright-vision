@@ -4,9 +4,8 @@ const { mkdir, readFile, writeFile, stat, lstat, unlink, rmdir } = require('node
 const crypto = require('node:crypto');
 const path = require('node:path');
 const { version: productVersion } = require('../package.json');
+const { transportLimits } = require('./system-capacity.cjs');
 const execute = promisify(execFile);
-const MAX_ARCHIVE = 32 * 1024 * 1024 * 1024;
-const MAX_MODEL = 2 * 1024 * 1024 * 1024;
 const MAX_HELPER = 16 * 1024 * 1024;
 const MAX_MANIFEST = 64 * 1024;
 
@@ -92,7 +91,8 @@ async function cleanup(folder) {
   } catch { /* Preserve the original extraction error. */ }
 }
 
-async function extractArchiveEntry({ input, index, kind, name, root, helperDirectory, signal }) {
+async function extractArchiveEntry({ input, index, kind, name, root, helperDirectory, signal, maxModelBytes, maxArchiveBytes }) {
+  ({ maxModelBytes, maxArchiveBytes } = transportLimits({ maxModelBytes, maxArchiveBytes }));
   if (typeof input !== 'string' || !path.isAbsolute(input) || !/\.zip$/i.test(input)) throw new Error('请选择本机 ZIP 模型包。');
   if (kind !== 'zip') throw new Error('原始 RVT 尚未支持独立读取，请选择模型 ZIP。');
   if (!Number.isSafeInteger(index) || index < 0 || index >= 1_000_000) throw new Error('模型选择无效。');
@@ -101,7 +101,7 @@ async function extractArchiveEntry({ input, index, kind, name, root, helperDirec
   helperDirectory = absoluteDirectory(helperDirectory);
   if (inside(root, helperDirectory) || inside(helperDirectory, root)) throw new Error('内置读取器必须与模型缓存分开安装。');
   const source = await stat(input);
-  if (!source.isFile() || source.size > MAX_ARCHIVE) throw new Error('模型包大小无效。');
+  if (!source.isFile() || !Number.isSafeInteger(source.size) || source.size < 22 || source.size > maxArchiveBytes) throw new Error('模型包大小无效。');
   const executable = await verifyHelper(helperDirectory);
   await withoutLinks(root, true);
   await mkdir(root, { recursive: true });
@@ -113,14 +113,16 @@ async function extractArchiveEntry({ input, index, kind, name, root, helperDirec
   const output = path.join(folder, 'model.zip');
   const request = path.join(folder, 'extract.json');
   try {
-    await writeFile(request, JSON.stringify({ input, index, output, kind }), { flag: 'wx' });
+    await writeFile(request, JSON.stringify({ input, index, output, kind, maxModelBytes, maxArchiveBytes }), { flag: 'wx' });
     checkCanceled(signal);
     await execute(executable, [request], { windowsHide: true, ...(signal ? { signal } : {}), maxBuffer: 1024 * 1024 });
     checkCanceled(signal);
     await withoutLinks(output);
     const result = await stat(output);
-    if (!result.isFile() || result.size > MAX_MODEL) throw new Error('读取的模型文件大小无效。');
-    return { id, path: output, size: result.size, name: typeof name === 'string' ? name.split(/[\\/]/).at(-1).slice(0, 1024) : '模型.zip' };
+    if (!result.isFile() || !Number.isSafeInteger(result.size) || result.size < 22 || result.size > maxModelBytes) throw new Error('读取的模型文件大小无效。');
+    return { id, path: output, size: result.size, maxModelBytes,
+      snapshot: { size: result.size, mtimeMs: result.mtimeMs, dev: result.dev, ino: result.ino },
+      name: typeof name === 'string' ? name.split(/[\\/]/).at(-1).slice(0, 1024) : '模型.zip' };
   } catch (error) {
     await cleanup(folder);
     checkCanceled(signal);

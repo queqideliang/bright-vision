@@ -35,7 +35,7 @@ export async function buildNativeHelper({ projectDirectory = project, platform =
   const sourcePath = path.join(projectDirectory, 'native', 'ArchiveExtractor.cs');
   const source = await fileBytes(sourcePath, 1024 * 1024);
   const compiler = await fileBytes(compilerPath, 64 * 1024 * 1024);
-  const assemblyMetadata = `using System.Reflection;\n[assembly: AssemblyTitle("bright.vision Archive Extractor")]\n[assembly: AssemblyDescription("Local nested ZIP data extractor")]\n[assembly: AssemblyCompany("崛亮视觉")]\n[assembly: AssemblyProduct("bright.vision")]\n[assembly: AssemblyVersion("${version}")]\n[assembly: AssemblyFileVersion("${version}")]\n[assembly: AssemblyInformationalVersion("${packageData.version}")]\n[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.5", FrameworkDisplayName=".NET Framework 4.5")]\n`;
+  const assemblyMetadata = `using System.Reflection;\n[assembly: AssemblyTitle("bright.vision Archive Extractor")]\n[assembly: AssemblyDescription("Local nested ZIP data extractor")]\n[assembly: AssemblyCompany("BRIGHT VISION")]\n[assembly: AssemblyProduct("bright.vision")]\n[assembly: AssemblyVersion("${version}")]\n[assembly: AssemblyFileVersion("${version}")]\n[assembly: AssemblyInformationalVersion("${packageData.version}")]\n[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.5", FrameworkDisplayName=".NET Framework 4.5")]\n`;
   const expected = { schemaVersion: 1, component: 'archive-extractor', productVersion: packageData.version,
     source: { name: 'ArchiveExtractor.cs', bytes: source.length, sha256: digest(source) },
     compiler: { path: path.resolve(compilerPath), bytes: compiler.length, sha256: digest(compiler) },

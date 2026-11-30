@@ -1,4 +1,4 @@
-// Copyright 2026 崛亮视觉 (Bright Vision). SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 BRIGHT VISION. SPDX-License-Identifier: Apache-2.0
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -105,7 +105,7 @@ internal static class CivilWallJoinSessionFixture
     private static void Valid(string name,Fixture fixture)
     {
         var batch=fixture.Seal();CivilWallJoinSession.Validate(batch);Check(batch.BatchId.Length==32&&batch.InputFingerprint.Length==64&&batch.ResultFingerprint.Length==64,name+": sealed identities");
-        string text=CivilWallJoinSession.ToCsv(batch,true);Check(text.Contains("崛亮视觉")&&text.Contains("BV.Wall.JoinReport/1")&&text.Contains(CivilWallJoinCore.MethodId),name+": product/report/method");
+        string text=CivilWallJoinSession.ToCsv(batch,true);Check(text.Contains("BRIGHT VISION")&&text.Contains("BV.Wall.JoinReport/1")&&text.Contains(CivilWallJoinCore.MethodId),name+": product/report/method");
         var rows=Csv(text);var wallRows=Section(rows,14);var ledger=Section(rows,8);
         Check(wallRows.Count==fixture.Snapshot.Components.Sum(component=>component.Participants.Count),name+": all dependency rows in CSV");
         foreach(var calculation in fixture.Calculations)

@@ -1,6 +1,11 @@
 import './style.css';
 import './navigation-ui.css';
-import { MODEL_LIMITS } from './import/parse.ts';
+import './review.css';
+import './workbench-shell.css';
+import { ReviewPanel } from './review-ui.ts';
+import { formatCapacityBytes } from './import/capacity.ts';
+import { ModelCapacityUI } from './capacity-ui.ts';
+import type { ModelCapacitySelection } from './capacity-ui.ts';
 import { brand, brandPresentation } from './brand.ts';
 import { createDemoModel } from './demo.ts';
 import type { BimComponent, BimModel, PropertyGroups } from './model.ts';
@@ -16,6 +21,13 @@ import { mountUpdateUI } from './update-ui.ts';
 import { mountRevitUI } from './revit-ui.ts';
 import { QuantityPanel } from './quantity-ui.ts';
 import { AssistantPanel } from './assistant-ui.ts';
+import { VimExportUI } from './vim-export-ui.ts';
+import { FormatExportUI } from './format-export-ui.ts';
+import { ModelOpenTiming } from './open-timing.ts';
+import { bindIndexedProperties } from './property-store.ts';
+import { cloudModelFromLocation, downloadCloudModel } from './web-model-loader.ts';
+import { workbenchEntry, workbenchParentPath } from './workbench-entry.ts';
+import { mountProjectQaBridge } from './project-qa-bridge.ts';
 const icons: Record<string, string> = {
     open: '<path d="M3 7h6l2 2h10l-3 10H3V7Z"/><path d="M3 7V4h6l2 3"/>',
     fit: '<path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5"/><path d="m8 8 8 8m0-8-8 8"/>',
@@ -31,13 +43,40 @@ const icons: Record<string, string> = {
 const icon = (name: string) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name] ?? ''}</svg>`;
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const app = $('app');
+const embedded = window.location.pathname === '/bim-viewer/index.html' && window.parent !== window &&
+    (() => { try { return window.parent.location.origin === window.location.origin; } catch { return false; } })();
+app.classList.toggle('embedded-viewer', embedded);
+let currentModelName = '';
+let welcomeMode: 'model' | 'quantity' | 'review' = 'model';
 app.innerHTML = `
   <header class="app-header">
-    <div class="brand"><span class="brand-mark" aria-hidden="true"></span><div><h1 id="brand-name"></h1><span id="brand-subtitle"></span></div></div>
-    <div class="header-right"><span class="privacy"><i></i>文件在本机处理</span><button id="language-toggle" class="quiet" title="切换界面语言" aria-label="切换界面语言">English</button><button id="revit-button" class="quiet">Revit插件</button><button id="update-button" class="quiet">更新</button><button id="help-button" class="quiet">使用说明</button><button id="open-button" class="primary">${icon('open')}打开模型</button></div>
+    <div class="brand"><span class="brand-mark" aria-hidden="true"><img src="${new URL('./assets/brand-symbol.svg', import.meta.url).href}" alt="" /></span><div><h1 id="brand-name"></h1><span id="brand-subtitle"></span></div></div>
+    <div class="header-right">
+      <span class="privacy"><i></i>文件在本机处理</span>
+      <button id="language-toggle" class="quiet" title="切换界面语言" aria-label="切换界面语言">English</button>
+      <div class="utility-wrap"><button id="utility-toggle" class="quiet" aria-expanded="false" aria-controls="workspace-utilities">更多${icon('chevron')}</button>
+        <div id="workspace-utilities"><button id="update-button" class="quiet">更新</button><button id="capacity-button" class="quiet">容量设置</button><button id="help-button" class="quiet">使用说明</button></div>
+      </div>
+      <button id="open-button" class="primary">${icon('open')}打开模型</button>
+    </div>
   </header>
-  <main class="workspace">
-    <aside class="left-panel panel" aria-label="模型构件">
+  <nav class="workflow-nav" aria-label="工作流程" data-flow="viewing">
+    <select id="flow-select" aria-label="选择工具组"><option value="viewing">空间查看</option><option value="checking">算量与审核</option><option value="export">模型导出</option></select>
+    <div class="workflow-group" data-flow="viewing" role="group" aria-labelledby="viewing-label"><span id="viewing-label">空间查看</span>
+      <div><button id="navigation-tool" aria-controls="tools-panel" disabled>漫游与飞行</button><button id="section-tool" aria-controls="tools-panel" disabled>剖切盒</button><button id="measurement-tool" aria-controls="tools-panel" disabled>测量</button><button id="views-tool" aria-controls="tools-panel" disabled>视点</button></div></div>
+    <div class="workflow-group" data-flow="checking" role="group" aria-labelledby="checking-label"><span id="checking-label">算量与审核</span>
+      <div><button id="quantity-tool" aria-controls="tools-panel" disabled>构件量表</button><button id="review-tool" aria-controls="tools-panel" disabled>模型审核</button><button id="audit-tool" aria-controls="tools-panel" disabled>模型统计</button></div></div>
+    <div class="workflow-group" data-flow="export" role="group" aria-labelledby="export-label"><span id="export-label">模型导出</span>
+      <div><button id="revit-button" title="Revit 导出 BV ZIP" aria-haspopup="dialog">Revit插件</button><button id="format-export-button" aria-haspopup="dialog" disabled>导出 GLB / SCV</button><button id="vim-export-button" aria-haspopup="dialog" disabled>导出 VIM</button></div></div>
+    <div class="workflow-assistant"><button id="assistant-tool" aria-controls="tools-panel">模型助手</button></div>
+  </nav>
+  <nav class="compact-panels" aria-label="工作区面板">
+    <button data-panel="tree" aria-controls="model-tree" aria-pressed="false">模型结构</button>
+    <button data-panel="canvas" aria-controls="model-canvas" aria-pressed="true">三维模型</button>
+    <button data-panel="properties" aria-controls="model-properties" aria-pressed="false">构件信息</button>
+  </nav>
+  <main class="workspace" data-panel="canvas">
+    <aside id="model-tree" class="left-panel panel" aria-label="模型构件">
       <div class="panel-title"><h2>模型结构</h2><span id="component-count" class="count">0</span></div>
       <div class="filters"><label class="search-field">${icon('search')}<input id="search" type="search" placeholder="搜索名称、ID 或族" aria-label="搜索构件" disabled /></label>
         <label class="filter-label">楼层<select id="level-filter" aria-label="按楼层筛选" disabled><option value="">全部楼层</option></select></label>
@@ -47,22 +86,20 @@ app.innerHTML = `
       <div id="component-list" class="component-list"><p class="panel-empty">打开模型后，在这里浏览构件和楼层。</p></div>
       <div id="list-more" class="list-more" hidden><button id="more-button" class="quiet">显示更多构件</button></div>
     </aside>
-    <section class="viewport-panel" aria-label="三维模型">
+    <section id="model-canvas" class="viewport-panel" aria-label="三维模型">
       <div class="viewer-toolbar" role="toolbar" aria-label="查看工具">
         <div class="toolbar-group"><button id="fit-all" title="显示整个模型（Home）" disabled>${icon('fit')}全部居中</button><button id="fit-selection" title="定位选中构件（F）" disabled>${icon('fit')}定位</button></div>
         <div class="toolbar-group"><button id="hide-selection" title="隐藏选中构件（H）" disabled>${icon('hide')}隐藏</button><button id="isolate-selection" title="只显示选中构件（I）" disabled>${icon('isolate')}隔离</button><button id="show-all" title="恢复显示全部构件" disabled>${icon('eye')}显示全部</button></div>
+        <label class="ghost-control"><input id="ghost-mode" type="checkbox" disabled />隔离时保留透明背景</label>
         <button id="close-model" class="toolbar-close" title="关闭模型" disabled>${icon('close')}<span class="sr-only">关闭模型</span></button>
-      </div>
-      <div class="viewer-toolsbar" role="toolbar" aria-label="模型分析工具">
-        <span id="selection-summary">未选择构件</span><label class="ghost-control"><input id="ghost-mode" type="checkbox" disabled />隔离时保留透明背景</label>
-        <div class="tools-buttons"><button id="navigation-tool" disabled>漫游与飞行</button><button id="section-tool" disabled>剖切盒</button><button id="measurement-tool" disabled>测量</button><button id="views-tool" disabled>视点</button><button id="audit-tool" disabled>统计与审查</button><button id="quantity-tool" disabled>构件量表</button><button id="assistant-tool">模型助手</button></div>
       </div>
       <section id="tools-panel" class="tools-panel" aria-label="模型工具" hidden>
         <div class="tools-heading"><h2 id="tools-title">模型工具</h2><button id="tools-close" class="icon-button" aria-label="关闭模型工具">${icon('close')}</button></div>
         <div id="section-controls" class="tool-content" hidden><p>用六个边界控制查看范围，或围绕选中构件剖切。</p><div class="tool-actions"><button id="section-selection" class="quiet">剖切所选</button><button id="section-all" class="quiet">剖切全部</button><button id="section-clear" class="quiet">关闭剖切</button></div><label class="tool-field">选中构件边距<input id="section-padding" type="number" min="0" value="0" step="any" /></label><div class="section-coordinates"><span></span><span>最小值</span><span>最大值</span>${['X', 'Y', 'Z'].map(axis => `<label>${axis}</label><input id="section-min-${axis.toLowerCase()}" aria-label="${axis} 最小值" type="number" step="any" /><input id="section-max-${axis.toLowerCase()}" aria-label="${axis} 最大值" type="number" step="any" />`).join('')}</div><button id="section-apply" class="primary">应用剖切范围</button><p id="section-status" class="tool-note">尚未启用剖切；坐标使用模型原始单位。</p></div>
         <div id="measurement-controls" class="tool-content" hidden><p>开启后依次点击模型表面的两个点，计算直线距离。</p><div class="tool-actions"><button id="measurement-start" class="quiet">开始测量</button><button id="measurement-stop" class="quiet">结束拾点</button><button id="measurement-clear" class="quiet">清除测量</button></div><label class="tool-field">模型长度单位<select id="source-unit"><option value="unknown">未知，保留模型单位</option><option value="m">米（m）</option><option value="mm">毫米（mm）</option><option value="ft">英尺（ft）</option></select></label><label class="tool-field">显示单位<select id="measurement-unit"><option value="model">模型单位</option><option value="m">米（m）</option><option value="mm">毫米（mm）</option><option value="ft">英尺（ft）</option></select></label><output id="measurement-result" class="measurement-result">尚未测量</output><p id="measurement-note" class="tool-note">旧模型包未声明单位时，请核对源模型后指定。当前是表面两点直线距离，不含顶点或边吸附。</p></div>
         <div id="views-controls" class="tool-content" hidden><p>保存相机、选择、显示和剖切状态，视点保存在本机。</p><label class="tool-field">视点名称<input id="viewpoint-name" maxlength="80" placeholder="例如：二层设备检查" /></label><button id="viewpoint-save" class="primary">保存当前视点</button><label class="tool-field">已保存视点<select id="viewpoint-select" size="5" aria-label="已保存视点"></select></label><div class="tool-actions"><button id="viewpoint-restore" class="quiet">恢复视点</button><button id="viewpoint-delete" class="quiet">删除视点</button></div><p id="viewpoint-note" class="tool-note">同一模型重新打开后可恢复；关闭程序不会删除保存的视点。</p></div>
-        <div id="audit-controls" class="tool-content" hidden><p id="audit-summary">统计当前筛选结果。点击类别筛选，点击构件定位。</p><h3>按类别统计</h3><div id="category-summary" class="category-summary"></div><h3>三角面最多的构件</h3><div id="heavy-components" class="heavy-components"></div><p class="tool-note">面数按导出几何及实例累计，可辅助寻找高开销构件，不等同于工程量。碰撞检测、模型版本对比和参数审查在后续阶段交付。</p></div>
+        <div id="audit-controls" class="tool-content" hidden><p id="audit-summary">统计当前筛选结果。点击类别筛选，点击构件定位。</p><h3>按类别统计</h3><div id="category-summary" class="category-summary"></div><h3>三角面最多的构件</h3><div id="heavy-components" class="heavy-components"></div><p class="tool-note">面数按导出几何及实例累计，可辅助寻找高开销构件，不等同于工程量。信息检查请打开“模型审核”；碰撞检测和模型版本对比尚未提供。</p></div>
+        <div id="review-controls" class="tool-content" hidden></div>
         <div id="quantity-controls" class="tool-content" hidden></div>
         <div id="navigation-controls" class="tool-content" hidden>
           <p>人物漫游采用第三人称跟随视角；飞行可自由查看模型。</p>
@@ -77,23 +114,26 @@ app.innerHTML = `
         <div id="assistant-controls" class="tool-content" hidden></div>
       </section>
       <div id="viewport" class="viewport"></div>
-      <div id="welcome" class="welcome"><div class="welcome-card"><div class="welcome-icon">${icon('cube')}</div><span class="eyebrow">模型工作台</span><h2>把模型带到眼前</h2><p>直接打开模型 ZIP，<br />查看几何、楼层与构件信息。</p><button id="welcome-open" class="primary">${icon('open')}选择模型文件</button><button id="demo-button" class="demo-link">先体验演示模型 <span aria-hidden="true">↗</span></button><span class="welcome-note">模型最大 2 GB · 本机处理 · 支持拖放文件</span></div></div>
+      <div id="welcome" class="welcome"><div class="welcome-card"><div class="welcome-icon">${icon('cube')}</div><h2 id="welcome-title"></h2><p id="welcome-description"></p><div class="welcome-actions"><button id="welcome-open" class="primary">${icon('open')}选择模型文件</button><button id="demo-button" class="demo-link">先体验演示模型 <span aria-hidden="true">↗</span></button></div></div></div>
       <div id="load-overlay" class="load-overlay" hidden><div class="load-card"><span class="eyebrow">正在打开模型</span><h2 id="load-phase">读取文件</h2><progress id="load-progress" max="100" value="0"></progress><div class="load-bottom"><span id="load-percent">0%</span><button id="cancel-load" class="text-button">取消加载</button></div></div></div>
       <div id="drop-overlay" class="drop-overlay" hidden><div>${icon('open')}松开以打开模型</div></div>
-      <div class="viewport-bottom"><span id="model-label">未打开模型</span><span class="navigation-hint">左键旋转 · 滚轮缩放 · 右键平移</span><span class="axis-note">Z ↑</span></div>
+      <div class="viewport-bottom"><span id="model-label">未打开模型</span><span id="selection-summary">未选择构件</span><span class="navigation-hint">左键旋转 · 滚轮缩放 · 右键平移</span><span class="axis-note">Z ↑</span></div>
     </section>
-    <aside class="right-panel panel" aria-label="构件属性"><div class="panel-title"><h2>构件信息</h2><button id="clear-selection" class="icon-button" title="取消选择" disabled>${icon('close')}</button></div><div id="properties" class="properties"><div class="property-placeholder">${icon('cube')}<h3>查看构件信息</h3><p>点击模型或左侧列表中的构件，<br />查看它的名称、类别和参数。</p></div></div></aside>
+    <aside id="model-properties" class="right-panel panel" aria-label="构件属性"><div class="panel-title"><h2>构件信息</h2><button id="clear-selection" class="icon-button" title="取消选择" disabled>${icon('close')}</button></div><div id="properties" class="properties"><div class="property-placeholder">${icon('cube')}<h3>查看构件信息</h3><p>点击模型或左侧列表中的构件，<br />查看它的名称、类别和参数。</p></div></div></aside>
   </main>
   <footer class="app-footer"><span id="footer-status" role="status" aria-live="polite">准备就绪</span><span id="model-stats"></span><span id="company-attribution"></span><span id="version-label"></span></footer>
-  <input id="file-input" type="file" accept=".zip,application/zip" hidden />
+  <input id="file-input" type="file" accept=".zip,.ifc,application/zip" hidden />
   <div id="toast" class="toast" role="status" hidden></div>
   <section id="load-error" class="import-error" role="alert" hidden><strong>模型未能打开</strong><p id="load-error-message"></p><button id="dismiss-error" class="quiet">关闭提示</button></section>
   <dialog id="archive-dialog"><div class="dialog-heading"><h2>选择包内模型</h2><button id="archive-cancel" class="icon-button" aria-label="取消选择模型">${icon('close')}</button></div><form id="archive-form" class="archive-content"><p id="archive-summary"></p><label for="archive-select">模型</label><select id="archive-select" size="9" required></select><p id="archive-hint">请选择已导出的模型 ZIP。原始 RVT 暂不支持独立读取，不会启动外部建模软件。</p><button type="submit" class="primary">打开选中模型</button></form></dialog>
-  <dialog id="help-dialog"><div class="dialog-heading"><h2>使用说明</h2><button id="close-help" class="icon-button" aria-label="关闭使用说明">${icon('close')}</button></div><div class="help-content"><p>选择已导出的模型 ZIP 或模型总包，也可直接拖进窗口。全部解析、显示和属性查询均在当前设备进行。</p><h3>查看与选择</h3><p>左键拖动旋转，右键拖动平移，滚轮缩放。点击构件查看属性；使用“定位”“隐藏”“隔离”调整视图。“显示全部”恢复隐藏的构件。</p><h3>支持范围</h3><p>模型 ZIP 的文件上限为 2 GB（2,147,483,648 字节），在当前设备分段解析。总包可直接打开，再选择包内模型。查看器不会启动任何 Revit；原始 RVT 的独立读取尚未实现。</p><h3>数据核对</h3><p>属性按文件中的实例、类型、族信息原样展示。缺失或无效引用会在模型概览中提示；当前仍需对照原 RVT 验收坐标、单位和参数完整性。</p><h3>快捷键</h3><p>Home：全部居中　F：定位　H：隐藏　I：隔离　Esc：取消选择</p></div></dialog>
+  <dialog id="help-dialog"><div class="dialog-heading"><h2>使用说明</h2><button id="close-help" class="icon-button" aria-label="关闭使用说明">${icon('close')}</button></div><div class="help-content"><p>选择 IFC 文件、已导出的 BV ZIP 或模型总包，也可直接拖进窗口。全部解析、显示和属性查询均在当前设备进行。</p><h3>查看与选择</h3><p>左键拖动旋转，右键拖动平移，滚轮缩放。点击构件查看属性；使用“定位”“隐藏”“隔离”调整视图。“显示全部”恢复隐藏的构件。</p><h3>支持范围</h3><p>IFC 支持 IFC2x3 / IFC4，当前文件入口限 100 MiB，且受实体、属性和几何预算限制；不保证上限以内任意模型均可加载。信息审核按所选规则运行，可导出 CSV / JSON 或打印为 PDF。模型 ZIP 支持 ZIP64 和分段读取，默认容量为 16 GiB，可在“容量设置”中按本机资源调整。加载时分别检查文件容量、几何工作集和对象内存预算。总包可直接打开，再选择包内模型。查看器不会启动任何 Revit；原始 RVT 的独立读取尚未实现。</p><h3>数据核对</h3><p>属性按文件中的实例、类型、族信息原样展示。缺失或无效引用会在模型概览中提示；当前仍需对照原 RVT 验收坐标、单位和参数完整性。</p><h3>快捷键</h3><p>Home：全部居中　F：定位　H：隐藏　I：隔离　Esc：取消选择</p></div></dialog>
 `;
 const revitHelp = document.createElement('section');
 revitHelp.innerHTML = '<h3>Revit导出插件</h3><p>Windows 桌面版包含 Revit 导出插件，可在这里查看安装状态并安装或修复。</p><p>没有 Revit 也能直接查看已导出的模型 ZIP。</p><button id="help-revit-button" class="quiet">管理Revit插件</button>';
 $('help-dialog').querySelector('.help-content')!.append(revitHelp);
+const vimHelp = document.createElement('section');
+vimHelp.innerHTML = '<h3>导出 VIM</h3><p>打开模型 ZIP 后，点击“导出 VIM”，核对源模型长度单位，再依次点击“生成 VIM 文件”和“保存 VIM 文件”。单位未知时必须先明确选择。转换在本机完成，原 ZIP 保持不变。</p><p>导出全部已加载快照，不随筛选、隐藏和剖切变化，也不会补回完整 RVT 或缺失数量。单个输出上限为 512 MiB；保留原始数据和转换过程会增加内存占用，较大模型请缩小 Revit 导出视图。</p>';
+$('help-dialog').querySelector('.help-content')!.append(vimHelp);
 const navigationHelp = document.createElement('section');
 navigationHelp.innerHTML = '<h3>人物漫游与飞行</h3><p>打开“漫游与飞行”，核对模型长度单位。选择“人物漫游”后点击模型地面放置人物；WASD 行走，右键环看，Shift 加速。选择“自由飞行”后点击三维窗口启用，Q/E 升降；Esc 返回旋转查看。</p><h3>本地模型助手</h3><p>打开“模型助手”，可查询模型概览、类别数量、楼层分布、所选属性、缺失项和原始量，也可输入“查找：关键词”或“缺少参数：参数名”。结果附构件定位依据；切换模型或查询范围后请重新查询。此版本使用本地有限规则查询，模型数据不上传。</p>';
 $('help-dialog').querySelector('.help-content')!.append(navigationHelp);
@@ -105,27 +145,70 @@ for (const [tag, id] of [['h3', 'brand-license-heading'], ['p', 'brand-attributi
 $('help-dialog').querySelector('.help-content')!.append(companyHelp);
 const applyStaticTranslations = bindStaticTranslations(app);
 const viewportPanel = document.querySelector<HTMLElement>('.viewport-panel')!;
+const workspace = document.querySelector<HTMLElement>('.workspace')!;
+const panelSelectors = document.querySelectorAll<HTMLButtonElement>('.compact-panels button');
+const flowSelect = $<HTMLSelectElement>('flow-select');
+function selectWorkflow(group: string) {
+    flowSelect.value = group;
+    flowSelect.closest<HTMLElement>('.workflow-nav')!.dataset.flow = group;
+}
+flowSelect.onchange = () => selectWorkflow(flowSelect.value);
+flowSelect.closest('nav')!.addEventListener('click', event => {
+    const group = event.target instanceof Element ? event.target.closest<HTMLElement>('.workflow-group') : null;
+    if (group?.dataset.flow) selectWorkflow(group.dataset.flow);
+});
+function showWorkspacePanel(panel: string) {
+    workspace.dataset.panel = panel;
+    for (const button of panelSelectors) button.setAttribute('aria-pressed', String(button.dataset.panel === panel));
+}
+for (const button of panelSelectors) button.onclick = () => showWorkspacePanel(button.dataset.panel!);
+const utilities = $('utility-toggle');
+function showUtilities(open: boolean) { utilities.setAttribute('aria-expanded', String(open)); }
+utilities.onclick = () => showUtilities(utilities.getAttribute('aria-expanded') !== 'true');
+document.addEventListener('click', event => {
+    if (event.target instanceof Element && !event.target.closest('#utility-toggle')) showUtilities(false);
+});
+document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && utilities.getAttribute('aria-expanded') === 'true') {
+        showUtilities(false); utilities.focus();
+    }
+});
 const updateToolInsets = () => {
-    const height = [...viewportPanel.querySelectorAll<HTMLElement>('.viewer-toolbar,.viewer-toolsbar')]
+    const height = [...viewportPanel.querySelectorAll<HTMLElement>('.viewer-toolbar')]
         .reduce((sum, toolbar) => sum + toolbar.getBoundingClientRect().height, 0);
     viewportPanel.style.setProperty('--tools-offset', `${height}px`);
 };
 const toolbarResizeObserver = new ResizeObserver(updateToolInsets);
-for (const toolbar of viewportPanel.querySelectorAll('.viewer-toolbar,.viewer-toolsbar')) toolbarResizeObserver.observe(toolbar);
+for (const toolbar of viewportPanel.querySelectorAll('.viewer-toolbar')) toolbarResizeObserver.observe(toolbar);
 updateToolInsets();
 document.documentElement.lang = getLanguage() === 'en' ? 'en' : 'zh-CN';
 applyStaticTranslations();
 mountUpdateUI();
 mountRevitUI();
 applyBrand();
-document.querySelector('.brand-mark')!.textContent = brand.monogram;
+const capacityUI = new ModelCapacityUI($<HTMLButtonElement>('capacity-button'), async () => {
+    const native = await window.desktopApp?.getSystemCapacity?.();
+    if (native) return {
+        totalMemoryBytes: native.totalMemoryBytes,
+        availableMemoryBytes: native.availableMemoryBytes,
+        heapLimitBytes: native.rendererHeapLimitBytes,
+    };
+    const browserMemory = (performance as Performance & { memory?: { jsHeapSizeLimit?: number } }).memory;
+    return browserMemory?.jsHeapSizeLimit === undefined ? {} : { heapLimitBytes: browserMemory.jsHeapSizeLimit };
+});
+let capacityRequestSerial = 0;
 let model: BimModel | null = null;
+// The renderer releases its import dictionaries after building GPU batches.
+// Retain the original dictionaries, without copying typed arrays, for faithful export.
+let exportModel: BimModel | null = null;
 let selectedId: string | null = null;
 let componentMap = new Map<string, number>();
 let viewer: ModelViewer;
 let worker: Worker | null = null;
 let loadId = 0;
+let openTimings: ModelOpenTiming | null = null;
 let loading = false;
+let cloudDownload: AbortController | null = null;
 let readingArchive = false;
 let propertyTab: 'properties' | 'typeProperties' | 'familyProperties' = 'properties';
 let toastTimer: ReturnType<typeof setTimeout>;
@@ -143,7 +226,7 @@ let selecting = false;
 let selectionAnchor = -1;
 let listRenderFrame = 0;
 let measuring = false;
-const toolIds = ['section', 'measurement', 'views', 'audit', 'quantity', 'navigation', 'assistant'] as const;
+const toolIds = ['section', 'measurement', 'views', 'audit', 'review', 'quantity', 'navigation', 'assistant'] as const;
 let activeTool: typeof toolIds[number] | null = null;
 let viewStorageKey = '';
 let savedViews: SavedView[] = [];
@@ -154,8 +237,24 @@ let currentArchiveChoices: ArchiveChoice[] | null = null;
 let filtering = false;
 const TREE_ROW_HEIGHT = 48;
 const componentForId = (id: string) => model?.components[componentMap.get(id) ?? -1];
+const projectQaBridge = mountProjectQaBridge(() => loading ? null : model);
+window.addEventListener('bv-model-ready', projectQaBridge.changed);
+window.addEventListener('pagehide', event => { if (!event.persisted) projectQaBridge.destroy(); });
+const reviewPanel = new ReviewPanel($('review-controls'), {
+    getModel: () => loading ? null : model,
+    onLocate: (ids: string[]) => {
+        if (!model || loading || viewerUnavailable) return;
+        const visible = ids.filter(id => componentForId(id)?.nodeIds.length);
+        if (!visible.length) { notify('此问题的构件没有可显示的几何，请在属性中核对。'); selectMany(ids); return; }
+        viewer.setSectionBox(null);
+        selectMany(visible); viewer.focusSelection();
+    }, notify,
+});
+const vimExport = new VimExportUI($<HTMLButtonElement>('vim-export-button'), () => loading ? null : exportModel);
+const formatExport = new FormatExportUI($<HTMLButtonElement>('format-export-button'), () => loading ? null : exportModel);
 const quantityPanel = new QuantityPanel($('quantity-controls'), () => ({
     modelName: model?.name ?? '', all: model?.components ?? [], filtered: allFiltered,
+    quantitySnapshotsExported: model?.source?.exportOptions?.quantitySnapshot,
     selected: [...selectedIds].map(componentForId).filter((component): component is BimComponent => !!component),
     filterDescription: [
         $<HTMLSelectElement>('level-filter').value || tr('全部楼层'),
@@ -268,9 +367,10 @@ function setProgress(phase: string, progress: number) {
     $('load-percent').textContent = `${value}%`;
 }
 function updateActions() {
+    capacityUI.setBusy(loading);
     for (const id of ['open-button', 'welcome-open', 'demo-button'])
         $<HTMLButtonElement>(id).disabled = loading || viewerUnavailable;
-    for (const id of ['fit-all', 'show-all', 'close-model', 'search', 'level-filter', 'category-filter', 'show-filtered']) {
+    for (const id of ['fit-all', 'show-all', 'close-model', 'search', 'level-filter', 'category-filter', 'show-filtered', 'vim-export-button', 'format-export-button']) {
         ($<HTMLButtonElement>(id)).disabled = !model || loading;
     }
     for (const id of ['fit-selection', 'hide-selection', 'isolate-selection', 'clear-selection']) {
@@ -279,11 +379,12 @@ function updateActions() {
     const selectedGeometry = !viewerUnavailable && [...selectedIds].some(id => viewer.getComponentBounds(id) !== null);
     for (const id of ['fit-selection', 'isolate-selection', 'section-selection'])
         $<HTMLButtonElement>(id).disabled = !selectedGeometry || loading;
-    for (const id of ['ghost-mode', 'section-tool', 'measurement-tool', 'views-tool', 'audit-tool', 'quantity-tool', 'navigation-tool'])
+    for (const id of ['ghost-mode', 'section-tool', 'measurement-tool', 'views-tool', 'audit-tool', 'review-tool', 'quantity-tool', 'navigation-tool'])
         $<HTMLButtonElement>(id).disabled = !model || loading;
     $<HTMLButtonElement>('assistant-tool').disabled = loading;
     $('selection-summary').textContent = selectedIds.size ? tr("已选 {0} 个构件 · Ctrl 点击多选", { "0": selectedIds.size.toLocaleString(locale()) }) : tr("Ctrl 点击可多选");
     $('load-overlay').hidden = !loading;
+    if (!loading) $('load-overlay').classList.remove('model-preview');
     $('welcome').hidden = !!model || loading;
     renderQuantities();
     refreshNavigation();
@@ -363,6 +464,11 @@ function receiveIndex(result: IndexResult) {
     renderAudit();
     renderQuantities();
     refreshAssistant();
+    // 首次构件树查询也已返回，筛选/属性/计量可用；后续用户筛选不重置打开时间。
+    if (openTimings?.snapshot().loadId === loadId && !loading) {
+        openTimings.mark('initialTreeReady'); openTimings.interactive();
+        $('viewport').dataset.loadTimings = JSON.stringify(openTimings.snapshot());
+    }
 }
 function selectTreeGroup(group: TreeGroup, additive: boolean) {
     if (!model || !indexResult)
@@ -741,6 +847,7 @@ function saveViewStorage() {
     }
 }
 function openTool(tool: NonNullable<typeof activeTool>) {
+    showWorkspacePanel('canvas');
     const closing = activeTool === tool && !$('tools-panel').hidden;
     if (closing) {
         closeTools();
@@ -754,11 +861,12 @@ function openTool(tool: NonNullable<typeof activeTool>) {
     $('tools-panel').hidden = closing;
     $('tools-panel').classList.toggle('quantity-panel', tool === 'quantity');
     $('tools-panel').classList.toggle('assistant-panel', tool === 'assistant');
+    $('tools-panel').classList.toggle('review-panel', tool === 'review');
     for (const id of toolIds) {
         $(`${id}-controls`).hidden = closing || tool !== id;
         $(`${id}-tool`).setAttribute('aria-pressed', String(!closing && tool === id));
     }
-    const titles = { section: tr("剖切盒"), measurement: tr("两点测量"), views: tr("命名视点"), audit: tr("统计与审查"), quantity: tr('构件量表'), navigation: tr('漫游与飞行'), assistant: tr('模型助手') };
+    const titles = { section: tr("剖切盒"), measurement: tr("两点测量"), views: tr("命名视点"), audit: tr("模型统计"), review: tr('模型审核'), quantity: tr('构件量表'), navigation: tr('漫游与飞行'), assistant: tr('模型助手') };
     $('tools-title').textContent = titles[tool];
     if (tool === 'section')
         refreshSectionInputs();
@@ -772,6 +880,8 @@ function openTool(tool: NonNullable<typeof activeTool>) {
         refreshNavigation();
     else if (tool === 'assistant')
         refreshAssistant();
+    else if (tool === 'review')
+        reviewPanel.refresh();
     else
         renderAudit();
 }
@@ -784,21 +894,41 @@ function closeTools() {
     activeTool = null;
     $('tools-panel').classList.remove('quantity-panel');
     $('tools-panel').classList.remove('assistant-panel');
+    $('tools-panel').classList.remove('review-panel');
     for (const id of toolIds)
         $(`${id}-tool`).setAttribute('aria-pressed', 'false');
 }
 async function displayModel(next: BimModel, id: number) {
     if (id !== loadId)
         return;
+    if (openTimings?.snapshot().loadId !== id) openTimings = new ModelOpenTiming(id, performance.now());
+    const loadTimings = openTimings!;
+    const publishLoadTimings = () => { $('viewport').dataset.loadTimings = JSON.stringify(loadTimings.snapshot()); };
+    loadTimings.beginPresentation();
+    // Worker 只传紧凑索引。主线程绑定按需属性访问器，不在交接时展开全部构件的参数。
+    bindIndexedProperties(next);
+    loadTimings.mark('propertyStoreBound');
+    $('load-overlay').classList.remove('model-preview');
+    publishLoadTimings();
     setProgress(tr("准备三维场景"), 64);
     try {
         const indexBuild = await prepareIndex(next, id);
+        loadTimings.mark('componentIndexDispatched');
         if (id !== loadId)
             return;
-        await Promise.all([viewer.load(next), indexBuild.ready]);
+        const exportSource = { ...next };
+        await Promise.all([viewer.load(next, timings => {
+            if (id !== loadId) return;
+            loadTimings.viewerChanged(timings);
+            if (timings.firstModelDraw !== null) {
+                if (loading) $('load-overlay').classList.add('model-preview');
+            }
+            publishLoadTimings();
+        }), indexBuild.ready.then(() => loadTimings.mark('componentIndexReady'))]);
         if (id !== loadId)
             return;
         model = next;
+        exportModel = exportSource;
         componentMap = new Map(next.components.map((c, index) => [c.id, index]));
         selectedId = null;
         selectedIds.clear();
@@ -822,12 +952,19 @@ async function displayModel(next: BimModel, id: number) {
         $<HTMLSelectElement>('level-filter').value = '';
         $<HTMLSelectElement>('category-filter').value = '';
         renderFilterOptions();
+        showWorkspacePanel('canvas');
+        currentModelName = next.name;
+        if (embedded) applyBrand();
         $('model-label').textContent = next.name;
         $('model-label').title = next.name;
         loading = false;
         filterList();
         renderProperties();
         updateActions();
+        reviewPanel.refresh();
+        window.dispatchEvent(new CustomEvent('bv-model-ready', { detail: { name: next.name, components: next.components.length } }));
+        loadTimings.mark('presentationUiReady');
+        publishLoadTimings();
         if (next.warnings.length)
             notify(tr("模型已打开，有 {0} 项数据提示，可在右侧模型概览查看。", { "0": next.warnings.length }));
     }
@@ -835,11 +972,15 @@ async function displayModel(next: BimModel, id: number) {
         if (id !== loadId)
             return;
         closeModel();
-        notify(error instanceof Error ? error.message : tr("三维场景创建失败"));
+        reportImportError(error instanceof Error ? error.message : tr("三维场景创建失败"));
     }
 }
-function startArchiveWorker(file: File | ArchiveReference, name: string, id: number, depth = 0) {
+function startArchiveWorker(file: File | ArchiveReference, name: string, id: number, capacity: ModelCapacitySelection, depth = 0) {
     const nextWorker = new Worker(new URL('./model.worker.ts', import.meta.url), { type: 'module' });
+    const timings = openTimings;
+    const workerOrdinal = timings?.dispatchWorker();
+    const publishTimings = () => { if (timings && id === loadId) $('viewport').dataset.loadTimings = JSON.stringify(timings.snapshot()); };
+    publishTimings();
     worker = nextWorker;
     nextWorker.onmessage = async (event: MessageEvent) => {
         if (id !== loadId)
@@ -847,18 +988,26 @@ function startArchiveWorker(file: File | ArchiveReference, name: string, id: num
         if (event.data.type === 'progress')
             setProgress(event.data.phase, event.data.progress * 60);
         else if (event.data.type === 'loaded') {
+            if (workerOrdinal !== undefined) timings?.workerReceived(workerOrdinal, event.data.timings);
+            publishTimings();
             nextWorker.terminate();
             worker = null;
             void displayModel(event.data.model, id);
         }
         else if (event.data.type === 'error') {
+            if (workerOrdinal !== undefined) timings?.workerReceived(workerOrdinal, event.data.timings, false);
+            timings?.mark('importFailed'); publishTimings();
             nextWorker.terminate();
             worker = null;
             reportImportError(event.data.message);
         }
         else if (event.data.type === 'choices') {
             try {
-                const choice = await selectArchive(event.data.choices as ArchiveChoice[]);
+                if (workerOrdinal !== undefined) timings?.workerReceived(workerOrdinal, event.data.timings, false);
+                timings?.beginChoice();
+                let choice: ArchiveChoice | null;
+                try { choice = await selectArchive(event.data.choices as ArchiveChoice[]); }
+                finally { timings?.endChoice(); publishTimings(); }
                 if (id !== loadId)
                     return;
                 if (!choice) {
@@ -877,12 +1026,17 @@ function startArchiveWorker(file: File | ArchiveReference, name: string, id: num
                 nextWorker.terminate();
                 worker = null;
                 readingArchive = true;
+                timings?.mark('nativeArchiveExtractionStarted');
                 setProgress(tr("读取包内模型"), 2);
-                const extracted = await window.localBim.openArchiveEntry(file, choice);
+                const extracted = await window.localBim.openArchiveEntry(file, choice, {
+                    maxModelBytes: capacity.resolved.limits.compressedBytes,
+                    maxArchiveBytes: Math.max(128 * 1024 ** 3, capacity.resolved.limits.compressedBytes),
+                });
                 if (id !== loadId)
                     return;
                 readingArchive = false;
-                startArchiveWorker(extracted, extracted.name, id, depth + 1);
+                timings?.mark('nativeArchiveExtractionFinished'); publishTimings();
+                startArchiveWorker(extracted, extracted.name, id, capacity, depth + 1);
             }
             catch (error) {
                 if (id !== loadId)
@@ -900,11 +1054,33 @@ function startArchiveWorker(file: File | ArchiveReference, name: string, id: num
         worker = null;
         reportImportError(tr("模型处理进程中断。请检查设备可用内存，或关闭其他程序后重试。"));
     };
-    nextWorker.postMessage({ file, name });
+    nextWorker.postMessage({ file, name, capacity: { settings: capacity.settings, hardware: capacity.hardware } });
 }
 window.localBim?.onProgress(data => { if (readingArchive && loading)
     setProgress(data.phase, data.progress * 55); });
-async function openFile(file: File) {
+function startIfcWorker(file: File, id: number) {
+    const nextWorker = new Worker(new URL('./ifc.worker.ts', import.meta.url), { type: 'module' });
+    worker = nextWorker;
+    nextWorker.onmessage = (event: MessageEvent) => {
+        if (id !== loadId) return;
+        if (event.data.type === 'progress') setProgress(event.data.phase, event.data.progress * 60);
+        else if (event.data.type === 'result') {
+            nextWorker.terminate(); worker = null;
+            void displayModel(event.data.model, id);
+        } else if (event.data.type === 'error') {
+            nextWorker.terminate(); worker = null; reportImportError(event.data.message);
+        }
+    };
+    nextWorker.onerror = () => {
+        if (id !== loadId) return;
+        nextWorker.terminate(); worker = null;
+        reportImportError('IFC 读取进程中断。请检查文件、浏览器内存与网络，或缩小模型后重试。');
+    };
+    nextWorker.postMessage({ file, wasmPath: new URL('./wasm/', window.location.href).href });
+}
+async function openFile(file: File | ArchiveReference) {
+    const requestedAt = performance.now();
+    const capacityRequest = ++capacityRequestSerial;
     if (viewerUnavailable) {
         notify(tr("当前设备无法初始化三维窗口，请启用硬件加速后重试。"));
         return;
@@ -913,22 +1089,38 @@ async function openFile(file: File) {
         reportImportError(tr("原始 RVT 尚未支持独立读取。请选择已导出的模型 ZIP；查看器不会启动 Revit。"), false);
         return;
     }
-    if (!file.name.toLowerCase().endsWith('.zip')) {
-        reportImportError(tr("请选择已导出的模型 ZIP。"), false);
+    const isIfc = file.name.toLowerCase().endsWith('.ifc');
+    if (!file.name.toLowerCase().endsWith('.zip') && !isIfc) {
+        reportImportError('请选择 IFC 文件或已导出的 BV ZIP。', false);
         return;
     }
-    if (file.size > MODEL_LIMITS.compressedBytes) {
-        reportImportError(tr("模型文件超过 2 GB（2,147,483,648 字节）。"), false);
+    if (isIfc && (!(file instanceof File) || file.size > 100 * 1024 ** 2)) {
+        reportImportError('当前 IFC 入口限 100 MiB。请选取本机 IFC 文件；实际可打开规模取决于模型复杂度和设备内存。', false);
+        return;
+    }
+    let capacity: ModelCapacitySelection;
+    try { capacity = await capacityUI.selection(); }
+    catch (error) {
+        if (capacityRequest === capacityRequestSerial)
+            reportImportError(error instanceof Error ? error.message : tr('容量设置无效。'), false);
+        return;
+    }
+    if (capacityRequest !== capacityRequestSerial) return;
+    if (file.size > capacity.resolved.limits.compressedBytes) {
+        reportImportError(tr('模型文件超过当前容量上限 {0}，可在“容量设置”中调整。', { 0: formatCapacityBytes(capacity.resolved.limits.compressedBytes) }), false);
         return;
     }
     if (!closeModel())
         return;
     const id = ++loadId;
+    openTimings = new ModelOpenTiming(id, requestedAt);
+    openTimings.mark('capacityValidated');
     loading = true;
     updateActions();
     setProgress(tr("读取模型目录"), 1);
     try {
-        startArchiveWorker(file, file.name, id);
+        if (isIfc) startIfcWorker(file as File, id);
+        else startArchiveWorker(file, file.name, id, capacity);
     }
     catch (error) {
         if (id === loadId)
@@ -936,6 +1128,14 @@ async function openFile(file: File) {
     }
 }
 function closeModel() {
+    cloudDownload?.abort();
+    cloudDownload = null;
+    $('load-overlay').classList.remove('model-preview');
+    delete $('viewport').dataset.loadTimings;
+    openTimings = null;
+    ++capacityRequestSerial;
+    vimExport.reset();
+    formatExport.reset();
     if (chooseArchive)
         finishArchiveChoice(null);
     $('load-error').hidden = true;
@@ -959,7 +1159,10 @@ function closeModel() {
     treeRows = new Int32Array();
     triangleCounts = new Float64Array();
     collapsedGroups.clear();
+    const hadModel = !!model;
     model = null;
+    exportModel = null;
+    if (hadModel) projectQaBridge.changed();
     componentMap.clear();
     selectedId = null;
     selectedIds.clear();
@@ -971,6 +1174,7 @@ function closeModel() {
     activeTool = null;
     $<HTMLInputElement>('ghost-mode').checked = false;
     quantityPanel.clear();
+    reviewPanel.reset();
     for (const tool of toolIds)
         $(`${tool}-tool`).setAttribute('aria-pressed', 'false');
     viewerUnavailable = true;
@@ -981,6 +1185,8 @@ function closeModel() {
     $('list-summary').textContent = tr("尚未打开模型");
     $('list-more').hidden = true;
     $('model-label').textContent = tr("未打开模型");
+    currentModelName = '';
+    if (embedded) applyBrand();
     $('model-stats').textContent = '';
     $('footer-status').textContent = tr("准备就绪");
     renderOverview();
@@ -1012,6 +1218,16 @@ function createViewer() {
     }
 }
 createViewer();
+async function openLaunchModel() {
+    try {
+        const file = await window.localBim?.takeLaunchModel();
+        if (file) await openFile(file);
+    } catch (error) {
+        reportImportError(error instanceof Error ? error.message : tr('文件读取失败'), false);
+    }
+}
+window.localBim?.onLaunchModel(() => { void openLaunchModel(); });
+void openLaunchModel();
 const input = $<HTMLInputElement>('file-input');
 const chooseFile = () => { if (!loading)
     input.click(); };
@@ -1020,7 +1236,7 @@ input.onchange = () => { const file = input.files?.[0]; input.value = ''; if (fi
 for (const id of ['open-button', 'welcome-open'])
     $(id).onclick = chooseFile;
 window.addEventListener('bim-open-file', chooseFile);
-$('demo-button').onclick = () => { ++loadId; loading = true; updateActions(); void displayModel(createDemoModel(), loadId); };
+$('demo-button').onclick = () => { if (!closeModel()) return; ++loadId; loading = true; updateActions(); void displayModel(createDemoModel(), loadId); };
 $('fit-all').onclick = () => viewer.focus();
 $('fit-selection').onclick = () => { if (selectedIds.size)
     viewer.focusSelection(); };
@@ -1201,7 +1417,7 @@ window.addEventListener('keydown', (event) => {
     else if (selectedId && event.key.toLowerCase() === 'i')
         $('isolate-selection').click();
 });
-window.addEventListener('beforeunload', () => { worker?.terminate(); indexWorker?.terminate(); toolbarResizeObserver.disconnect(); assistantPanel.destroy(); viewer?.dispose(); });
+window.addEventListener('beforeunload', () => { vimExport.reset(); formatExport.reset(); worker?.terminate(); indexWorker?.terminate(); toolbarResizeObserver.disconnect(); assistantPanel.destroy(); viewer?.dispose(); });
 
 function updateCanvasLanguage() {
     $('viewport').querySelector('canvas')?.setAttribute('aria-label', tr('三维模型，拖动旋转，滚轮缩放，单击选择构件'));
@@ -1209,8 +1425,9 @@ function updateCanvasLanguage() {
 /** Update labels in place without recreating the renderer or changing model state. */
 function applyBrand() {
     const presentation = brandPresentation(getLanguage());
-    $('brand-name').textContent = presentation.name;
-    $('brand-subtitle').textContent = presentation.subtitle;
+    $('brand-name').textContent = embedded ? currentModelName || tr('本机模型') : presentation.name;
+    $('brand-subtitle').textContent = embedded ? '' : presentation.subtitle;
+    if (embedded) $('brand-name').title = currentModelName;
     $('company-attribution').textContent = presentation.copyright;
     $('version-label').textContent = tr('预览版 {0}', { '0': brand.version });
     $('brand-license-heading').textContent = presentation.licenseHeading;
@@ -1219,12 +1436,25 @@ function applyBrand() {
     document.title = presentation.title;
 }
 
+function renderWelcome() {
+    const [title, description] = ({
+        model: ['模型查看与审核', '拖入 IFC 或 BV ZIP，浏览三维构件、核对工程量和审核模型。'],
+        quantity: ['工程算量', '选择 IFC 或 BV ZIP，打开后可在构件量表中按楼层或类别核对工程量。'],
+        review: ['模型审核', '选择 IFC 或 BV ZIP，打开后可运行审核规则并定位有问题的构件。'],
+    } as const)[welcomeMode];
+    $('welcome-title').textContent = tr(title);
+    $('welcome-description').textContent = tr(description);
+}
+
 function applyLanguage() {
     const language = getLanguage();
     document.documentElement.lang = language === 'en' ? 'en' : 'zh-CN';
     applyStaticTranslations();
+    vimExport.refresh();
+    formatExport.refresh();
     $('language-toggle').textContent = language === 'en' ? '中文' : 'English';
     applyBrand();
+    renderWelcome();
     updateCanvasLanguage();
     refreshArchiveLabels();
     const properties = $('properties');
@@ -1256,7 +1486,7 @@ function applyLanguage() {
         renderMeasurement();
     }
     if (activeTool) {
-        const titles = { section: '剖切盒', measurement: '两点测量', views: '命名视点', audit: '统计与审查', quantity: '构件量表', navigation: '漫游与飞行', assistant: '模型助手' };
+        const titles = { section: '剖切盒', measurement: '两点测量', views: '命名视点', audit: '模型统计', review: '模型审核', quantity: '构件量表', navigation: '漫游与飞行', assistant: '模型助手' };
         $('tools-title').textContent = tr(titles[activeTool]);
     }
     $('load-phase').textContent = translatedProgress(currentPhase);
@@ -1272,3 +1502,65 @@ $('language-toggle').onclick = () => {
 };
 applyLanguage();
 void window.desktopApp?.setLanguage(getLanguage()).catch(() => { /* Synchronize a persisted web preference with the native menu when available. */ });
+
+// Explicit site-only entry point. Desktop and ordinary local-file pages retain
+// their existing behavior, even if a caller supplies modelId/URL fragments.
+async function openSiteModel() {
+    let id: string | null;
+    try { id = cloudModelFromLocation(window.location, !!window.localBim); }
+    catch (error) { reportImportError(error instanceof Error ? error.message : '模型链接无效。'); return; }
+    if (viewerUnavailable) return;
+    const entry = workbenchEntry(window.location, !!window.localBim);
+    const tool = entry.tool;
+    if (!id && !entry.demo && (tool === 'quantity' || tool === 'review')) {
+        welcomeMode = tool;
+        renderWelcome();
+    }
+    if (tool) selectWorkflow(tool === 'export' ? 'export' : 'checking');
+    if (tool) window.addEventListener('bv-model-ready', () => {
+        welcomeMode = 'model';
+        renderWelcome();
+        if (tool === 'export') $<HTMLButtonElement>('format-export-button').click();
+        else if (activeTool !== tool) openTool(tool);
+    }, { once: true });
+    if (!id) {
+        if (entry.demo) $<HTMLButtonElement>('demo-button').click();
+        else if (tool === 'export') $<HTMLButtonElement>('revit-button').click();
+        return;
+    }
+    const controller = new AbortController();
+    cloudDownload = controller; loading = true; updateActions();
+    setProgress('下载模型到本机', 0);
+    try {
+        const file = await downloadCloudModel(id, { signal: controller.signal,
+            storageOrigin: document.querySelector<HTMLMetaElement>('meta[name="bv-storage-origin"]')?.content ?? '',
+            onProgress: (received, total) => { if (cloudDownload === controller) setProgress('下载模型到本机', received / total * 100); },
+        });
+        if (cloudDownload !== controller || controller.signal.aborted) return;
+        cloudDownload = null; loading = false;
+        await openFile(file);
+    } catch (error) {
+        if (!controller.signal.aborted && cloudDownload === controller)
+            reportImportError(error instanceof Error ? error.message : '模型下载失败，请重试。');
+    } finally {
+        if (cloudDownload === controller) { cloudDownload = null; loading = false; updateActions(); }
+    }
+}
+window.addEventListener('pagehide', () => cloudDownload?.abort());
+function showRequestedReview() {
+    selectWorkflow('checking');
+    if (activeTool !== 'review' || $('tools-panel').hidden) openTool('review');
+    else showWorkspacePanel('canvas');
+}
+window.addEventListener('message', event => {
+    if (event.data?.type !== 'bv:open-review' || event.source !== window.parent || event.origin !== location.origin || !workbenchParentPath()) return;
+    selectWorkflow('checking');
+    if (!model) {
+        welcomeMode = 'review';
+        renderWelcome();
+        window.addEventListener('bv-model-ready', showRequestedReview, {once:true});
+        return;
+    }
+    showRequestedReview();
+});
+void openSiteModel();

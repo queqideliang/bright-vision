@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
 using System.Text;
@@ -62,6 +63,7 @@ internal static class CivilQuantityUiFixture
         beam.Area = Metric("not-applicable", null, "m2", "HOST_AREA_COMPUTED");
         beam.RawLevelId = "-1"; beam.RawLevelName = String.Empty; beam.LevelSource = "INSTANCE_REFERENCE_LEVEL_PARAM";
         CivilElementRecord column = Record("301", "结构柱", "structural-column", "结构柱", "L2", true);
+        column.Length = Metric("not-applicable", null, "m", ""); column.Area = Metric("not-applicable", null, "m2", "");
         column.Volume = Metric("invalid", null, "m3", "HOST_VOLUME_COMPUTED");
         CivilElementRecord brace = Record("401", "支撑", "brace", "结构支撑", "L1", false);
         brace.ExclusionReason = "支撑不纳入首期梁合计"; brace.Issues.Add("首期未支持的支撑");
@@ -221,6 +223,12 @@ internal static class CivilQuantityUiFixture
         Check(!Field<Button>(window, "csvButton").IsEnabled && !Field<Button>(window, "focusButton").IsEnabled, "Unread data must not be exported or focused.");
         window.RefreshSnapshot();
         Check(reads == 1 && window.LastSnapshot != null, "Explicit refresh must obtain a snapshot.");
+        Check(Field<TabControl>(window, "tabs").SelectedIndex == 2 && Field<DataGrid>(window, "basicQuantities").Items.Count == 4, "The product opens on four-category quantity overview.");
+        Check(Field<Button>(window, "basicReportButton").IsEnabled && window.BuildCurrentBasicContents().Count == 7, "A current snapshot enables the complete basic-quantity report.");
+        DataGrid basicTable = Field<DataGrid>(window, "basicQuantities"); basicTable.SelectedItem = basicTable.Items[0];
+        Check(window.PrepareFocus() && window.SelectedFocusElements.Count == 2, "Selecting the wall overview resolves both original wall identities.");
+        Render(window, Path.Combine(output, "BV-basic-quantity-overview.png"));
+        Field<TabControl>(window, "tabs").SelectedIndex = 0;
         Check(lastRequest.Scope == "view" && lastRequest.PhaseId == "p1" && lastRequest.DesignOptionId == "-1", "Initial explicit request must reach the reader unchanged.");
         Check(window.CheckFreshness() && Field<Button>(window, "csvButton").IsEnabled, "Completed current snapshot must allow CSV export.");
         DataGrid quantities = Field<DataGrid>(window, "quantities"); DataGrid problems = Field<DataGrid>(window, "problems");
@@ -258,6 +266,8 @@ internal static class CivilQuantityUiFixture
         Check(!window.IsVisible, "Preparing focus must not perform desktop input or show a window.");
 
         Pick(Field<ComboBox>(window, "phasePicker"), "p2");
+        Check(!Field<Button>(window, "basicReportButton").IsEnabled, "Changed phase immediately blocks the basic report.");
+        Throws(delegate { window.BuildCurrentBasicContents(); }, "A basic report cannot use stale facts from another phase.");
         Check(!Field<Button>(window, "csvButton").IsEnabled && !Field<Button>(window, "focusButton").IsEnabled, "Changed phase must stale both actions immediately.");
         Throws(delegate { window.BuildCurrentCsv(); }, "A stale phase must not export data from the previous phase.");
         string preservedCsv = Path.Combine(output, "existing-civil.csv");
@@ -284,6 +294,24 @@ internal static class CivilQuantityUiFixture
         failRead = false; window.RefreshSnapshot(); Check(window.CheckFreshness(), "A later successful refresh must recover from a read failure.");
 
         Pick(Field<ComboBox>(window, "groupPicker"), "element");
+        string basicPath = Path.Combine(output, "BRIGHT-VISION-basic-quantities.zip"); window.ExportBasicPackage(basicPath);
+        Dictionary<string, string> expectedContents = window.BuildCurrentBasicContents();
+        using (FileStream basicFile = File.OpenRead(basicPath)) using (ZipArchive archive = new ZipArchive(basicFile, ZipArchiveMode.Read))
+        {
+            Check(archive.Entries.Count == 7, "The report ZIP contains six tables and its instructions.");
+            foreach (ZipArchiveEntry entry in archive.Entries)
+                using (Stream stream = entry.Open()) using (MemoryStream bytesOut = new MemoryStream())
+                {
+                    stream.CopyTo(bytesOut); byte[] reportBytes = bytesOut.ToArray();
+                    Check(reportBytes.Length >= 3 && reportBytes[0] == 0xef && reportBytes[1] == 0xbb && reportBytes[2] == 0xbf, "Report tables use UTF-8 with BOM for Excel.");
+                    Check(Encoding.UTF8.GetString(reportBytes, 3, reportBytes.Length - 3) == expectedContents[entry.FullName], "Report archive contents match current filtered facts.");
+                }
+        }
+        byte[] previousReport = File.ReadAllBytes(basicPath); revision++;
+        Throws(delegate { window.ExportBasicPackage(basicPath); }, "Stale data cannot replace an existing report package.");
+        Check(previousReport.SequenceEqual(File.ReadAllBytes(basicPath)), "Refused report exports preserve existing report bytes.");
+        window.RefreshSnapshot(); window.ExportBasicPackage(basicPath);
+        Check(Directory.GetFiles(output, ".*.bright-basic-*.tmp").Length == 0, "Report exports leave no owned temporary files.");
         string csvPath = Path.Combine(output, "civil-ui-current.csv"); window.ExportCsv(csvPath);
         byte[] bytes = File.ReadAllBytes(csvPath);
         Check(bytes.Length > 3 && bytes[0] == 0xef && bytes[1] == 0xbb && bytes[2] == 0xbf, "CSV file must include the UTF-8 BOM.");

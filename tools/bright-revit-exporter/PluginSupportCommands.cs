@@ -1,4 +1,4 @@
-// Copyright 2026 崛亮视觉 (Bright Vision). SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 BRIGHT VISION. SPDX-License-Identifier: Apache-2.0
 using System;
 using System.Diagnostics;
 using System.Reflection;
@@ -28,7 +28,7 @@ namespace BrightVision.Revit
                 if (owner != IntPtr.Zero) new WindowInteropHelper(window).Owner = owner;
                 window.ShowDialog(); return Result.Succeeded;
             }
-            catch (Exception error) { message = error.Message; TaskDialog.Show("Bright Vision · 检查更新", "未能打开更新窗口：\n" + error.Message); return Result.Failed; }
+            catch (Exception error) { message = error.Message; TaskDialog.Show("BRIGHT VISION · 检查更新", "未能打开更新窗口：\n" + error.Message); return Result.Failed; }
         }
     }
 
@@ -38,7 +38,7 @@ namespace BrightVision.Revit
         public Result Execute(ExternalCommandData data, ref string message, ElementSet elements)
         {
             try { PluginHelpWindow.Show(Process.GetCurrentProcess().MainWindowHandle); return Result.Succeeded; }
-            catch (Exception error) { message = error.Message; TaskDialog.Show("Bright Vision · 功能介绍", "未能打开使用指南：\n" + error.Message); return Result.Failed; }
+            catch (Exception error) { message = error.Message; TaskDialog.Show("BRIGHT VISION · 功能介绍", "未能打开使用指南：\n" + error.Message); return Result.Failed; }
         }
     }
 }

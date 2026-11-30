@@ -33,14 +33,14 @@ function snapshot(uniqueId, length, area, volume) {
     sourceElement: { uniqueId, elementId: uniqueId, documentScope: 'doc', linkInstanceScope: '' },
     metrics: { length: metric('length', length), area: metric('area', area), volume: metric('volume', volume) } };
 }
-function fixture(records) {
+function fixture(records, manifest = {}) {
   const levels = {};
   for (const record of records) {
     const level = levels[record.level] ??= { attribute: { elevation: record.level === 'L2' ? 3 : 0 }, elements: {} };
     (level.elements[record.category] ??= []).push({ id: record.id, name: record.name });
   }
   const data = {
-    'manifest.json': { units: { length: 'm', source: 'fixture' } },
+    'manifest.json': { units: { length: 'm', source: 'fixture' }, ...manifest },
     'components/components-0-0.json': records.map((record, index) => ({ Id: record.id, name: record.name, type: record.category,
       BuildInCategory: record.category, familyName: 'Test family', familySymbol: 'Test type', matrix, Nodes: [String(index)],
       ...(record.snapshot ? { QuantitySnapshot: record.snapshot } : {}) })),
@@ -148,6 +148,16 @@ try {
   check((await page.locator('#quantity-missing').textContent()).includes('BV 1.4.0'), 'old packages must explain how to get snapshots');
   await page.locator('#language-toggle').click();
   check((await page.locator('#quantity-missing').textContent()).includes('缺失量不会按零计算'), 'missing state must translate to Chinese');
+
+  await page.locator('#close-model').click();
+  await open(page, fixture([{ id: 'standard', name: 'Standard', category: 'Walls', level: 'L1' }],
+    { propertyProfile: 'visible', exportOptions: { quantitySnapshot: false } }), 'standard.zip', 1);
+  check(await total(page, 'volume') === null, 'standard exports must keep unexported quantities blank');
+  check((await page.locator('#quantity-missing').textContent()).includes('导出完整工程属性与工程量（高级）'), 'standard exports must name the Revit setting');
+  check((await csvDownload(page, 'standard.csv')).includes('模型构件记录（未导出工程量）'), 'standard CSV must report the actual data source');
+  await page.locator('#language-toggle').click();
+  check((await page.locator('#quantity-missing').textContent()).includes('Revit export settings'), 'standard export guidance must translate to English');
+  await page.locator('#language-toggle').click();
 
   await page.locator('#close-model').click();
   await open(page, fixture(Array.from({ length: 55 }, (_, index) => ({ id: `page-${index}`, name: `Page ${index + 1}`, category: 'Walls', level: 'L1', snapshot: snapshot(`page-${index}`, 1, 2, 3) }))), 'pages.zip', 55);

@@ -1,6 +1,18 @@
 import type { LoadProgress } from './model.ts';
 import type { ArchiveChoice } from './import/packages.ts';
 export interface ArchiveReference { url: string; name: string; size: number; cacheId: string }
+export interface ArchiveTransportCapacity { maxModelBytes?: number; maxArchiveBytes?: number }
+export interface DesktopSystemCapacity {
+  totalMemoryBytes: number;
+  availableMemoryBytes: number;
+  freeMemoryBytes: number;
+  requestedRendererHeapBytes: number;
+  rendererHeapLimitBytes?: number;
+  heapLimitBytes?: number;
+  rendererHeapMeasurement: 'unavailable' | 'performance.memory.jsHeapSizeLimit';
+  recommendedHeapBudgetBytes: number;
+  transport: { defaultModelBytes: number; defaultArchiveBytes: number; hardModelBytes: number; hardArchiveBytes: number; maxRangeBytes: number };
+}
 export interface DesktopUpdateState {
   status: 'not-configured' | 'up-to-date' | 'update-available' | 'staged' | 'error';
   currentVersion: string;
@@ -29,6 +41,7 @@ declare global {
   interface Window {
     desktopApp?: {
       getInfo(): Promise<{ version: string; language: 'zh' | 'en'; update: DesktopUpdateState }>;
+      getSystemCapacity(): Promise<DesktopSystemCapacity>;
       setLanguage(language: 'zh' | 'en'): Promise<'zh' | 'en'>;
       checkUpdates(): Promise<DesktopUpdateState>;
       chooseUpdateSource(): Promise<DesktopUpdateState>;
@@ -41,7 +54,9 @@ declare global {
       onRevitStatus(callback: (state: DesktopRevitState) => void): () => void;
     };
     localBim?: {
-      openArchiveEntry(file: File | ArchiveReference, choice: ArchiveChoice): Promise<ArchiveReference>;
+      takeLaunchModel(): Promise<ArchiveReference | null>;
+      onLaunchModel(callback: () => void): () => void;
+      openArchiveEntry(file: File | ArchiveReference, choice: ArchiveChoice, capacity?: ArchiveTransportCapacity): Promise<ArchiveReference>;
       cancelArchiveRead(): void;
       onProgress(callback: (progress: LoadProgress) => void): void;
     };

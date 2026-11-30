@@ -1,4 +1,4 @@
-// Copyright 2026 崛亮视觉 (Bright Vision). SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 BRIGHT VISION. SPDX-License-Identifier: Apache-2.0
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -163,7 +163,7 @@ namespace BrightVision.Civil
             var total = new CivilWallReportGroup { Key = "total", Name = "当前范围合计", Rows = rows }; FillTotals(total);
             CivilSnapshot native = data.Snapshot; CivilWallSnapshot input = data.Batch.Input;
             var text = new StringBuilder();
-            Csv(text, "产品", "崛亮视觉 · Bright Vision"); Csv(text, "报表格式", SchemaId);
+            Csv(text, "产品", "BRIGHT VISION"); Csv(text, "报表格式", SchemaId);
             Csv(text, "体积方法", data.Batch.RuleTemplate.MethodId); Csv(text, "面积方法", data.Batch.RuleTemplate.AreaMethodId);
             Csv(text, "计算批次", data.Batch.BatchId); Csv(text, "规则模板Id", data.Batch.RuleTemplate.TemplateId);
             Csv(text, "规则模板", data.Batch.RuleTemplate.Name); Csv(text, "规则修订", data.Batch.RuleTemplate.Revision);

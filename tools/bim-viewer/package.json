@@ -1,11 +1,11 @@
 {
   "name": "bim-model-viewer",
-  "version": "0.7.0",
+  "version": "0.10.0",
   "private": true,
   "description": "Independent local BIM model ZIP viewer",
   "type": "module",
   "main": "electron/main.cjs",
-  "author": "崛亮视觉",
+  "author": "BRIGHT VISION",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "typecheck": "tsc --noEmit",
@@ -19,11 +19,13 @@
     "dist:win": "npm run build && npm run build:native && node scripts/prepare-revit.mjs && electron-builder --win nsis --publish never",
     "dist:win:release": "npm run build && npm run build:native && node scripts/prepare-revit.mjs && electron-builder --win nsis --config electron-builder.release.cjs --publish never",
     "test:browser": "node tests/browser-smoke.mjs",
-    "test:background": "node scripts/background-smoke.mjs"
+    "test:background": "node scripts/background-smoke.mjs",
+    "convert:model": "node --experimental-strip-types scripts/convert-model.mjs"
   },
   "dependencies": {
     "fflate": "0.8.3",
-    "three": "0.186.1"
+    "three": "0.186.1",
+    "web-ifc": "0.0.79"
   },
   "devDependencies": {
     "@types/node": "26.6.5",
@@ -36,7 +38,7 @@
   },
   "build": {
     "appId": "local.bim.modelviewer",
-    "productName": "Bright Vision",
+    "productName": "BRIGHT VISION",
     "directories": {
       "output": "release"
     },
@@ -52,6 +54,10 @@
     ],
     "npmRebuild": false,
     "extraResources": [
+      {
+        "from": "electron/viewer-open.protocol",
+        "to": "viewer-open.protocol"
+      },
       {
         "from": "installer/generated/revit-plugin",
         "to": "revit-plugin"
@@ -95,7 +101,7 @@
     "nsis": {
       "guid": "e85adad6-a2d0-5df4-a040-39ad3dfc786b",
       "include": "installer/revit-integration.nsh",
-      "shortcutName": "bright.vision",
+      "shortcutName": "BRIGHT VISION",
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
@@ -109,7 +115,7 @@
       "createStartMenuShortcut": true,
       "artifactName": "Bright.Vision-${version}-Setup.${ext}"
     },
-    "copyright": "Copyright © 2026 崛亮视觉 / Bright Vision"
+    "copyright": "Copyright © 2026 BRIGHT VISION"
   },
   "license": "Apache-2.0"
 }

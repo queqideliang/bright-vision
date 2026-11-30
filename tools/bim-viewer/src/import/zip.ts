@@ -1,7 +1,10 @@
 import { Inflate } from 'fflate';
+import { formatCapacityBytes, ResourceCapacityError } from './capacity.ts';
+import type { ImportTimings } from './load-timing.ts';
 
 export interface ArchiveLimits {
   compressedBytes: number; uncompressedBytes: number; entryBytes: number; entries: number;
+  memoryBytes?: number; heapBytes?: number;
 }
 export interface ZipEntry {
   name: string; originalName: string; originalSize: number; compressedSize: number;
@@ -10,15 +13,32 @@ export interface ZipEntry {
 export interface SliceSource { size: number; slice(start: number, end: number): { arrayBuffer(): Promise<ArrayBuffer> } }
 export type ModelSource = SliceSource | Uint8Array;
 const decoder = new TextDecoder('utf-8', { fatal: true });
-const crcTable = Uint32Array.from({ length: 256 }, (_, value) => {
-  for (let i = 0; i < 8; i++) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
-  return value >>> 0;
-});
+// IEEE CRC-32 slicing-by-8. Each additional table advances a byte's remainder
+// by one more zero byte, allowing eight independent lookups per 64 input bits.
+const crcTables = new Uint32Array(8 * 256);
+for (let byte = 0; byte < 256; byte++) {
+  let value = byte;
+  for (let bit = 0; bit < 8; bit++) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
+  crcTables[byte] = value;
+}
+for (let i = 256; i < crcTables.length; i++) {
+  const previous = crcTables[i - 256];
+  crcTables[i] = crcTables[previous & 255] ^ (previous >>> 8);
+}
 function fail(message: string): never { throw new Error(message); }
-function checksum(bytes: Uint8Array): number {
-  let value = 0xffffffff;
-  for (const byte of bytes) value = crcTable[(value ^ byte) & 255] ^ (value >>> 8);
-  return (value ^ 0xffffffff) >>> 0;
+function updateCrc(value: number, bytes: Uint8Array): number {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let i = 0;
+  for (; i + 8 <= bytes.length; i += 8) {
+    const low = value ^ view.getUint32(i, true);
+    const high = view.getUint32(i + 4, true);
+    value = crcTables[7 * 256 + (low & 255)] ^ crcTables[6 * 256 + ((low >>> 8) & 255)]
+      ^ crcTables[5 * 256 + ((low >>> 16) & 255)] ^ crcTables[4 * 256 + (low >>> 24)]
+      ^ crcTables[3 * 256 + (high & 255)] ^ crcTables[2 * 256 + ((high >>> 8) & 255)]
+      ^ crcTables[256 + ((high >>> 16) & 255)] ^ crcTables[high >>> 24];
+  }
+  for (; i < bytes.length; i++) value = crcTables[(value ^ bytes[i]) & 255] ^ (value >>> 8);
+  return value;
 }
 /** UTF-8 flag, checked Unicode-path extension, then common legacy Windows encodings. */
 export function decodeZipName(bytes: Uint8Array, flags: number, extra: Uint8Array = new Uint8Array()): string {
@@ -29,7 +49,8 @@ export function decodeZipName(bytes: Uint8Array, flags: number, extra: Uint8Arra
   for (let at = 0; at + 4 <= extra.length;) {
     const size = fields.getUint16(at + 2, true); const next = at + 4 + size;
     if (next > extra.length) fail('ZIP 文件名扩展记录越界。');
-    if (fields.getUint16(at, true) === 0x7075 && size >= 5 && extra[at + 4] === 1 && fields.getUint32(at + 5, true) === checksum(bytes)) {
+    if (fields.getUint16(at, true) === 0x7075 && size >= 5 && extra[at + 4] === 1
+      && fields.getUint32(at + 5, true) === ((updateCrc(0xffffffff, bytes) ^ 0xffffffff) >>> 0)) {
       try { return decoder.decode(extra.subarray(at + 9, next)); } catch { /* fall back to the original name */ }
     }
     at = next;
@@ -51,17 +72,31 @@ export class ModelArchive {
   private directoryOffset = 0;
   private source: ModelSource;
   private limits: Readonly<ArchiveLimits>;
-  constructor(source: ModelSource, limits: Readonly<ArchiveLimits>) {
-    this.source = source; this.limits = limits;
+  private readonly timings?: ImportTimings;
+  constructor(source: ModelSource, limits: Readonly<ArchiveLimits>, timings?: ImportTimings) {
+    this.source = source; this.limits = limits; this.timings = timings;
     this.size = source instanceof Uint8Array ? source.byteLength : source.size;
+    if (!Number.isSafeInteger(this.size) || this.size < 0) fail('ZIP 文件大小不是有效的安全整数。');
+    for (const key of ['compressedBytes', 'uncompressedBytes', 'entryBytes', 'entries'] as const) {
+      if (!Number.isSafeInteger(limits[key]) || limits[key] < 0) fail(`ZIP 容量限制 ${key} 无效。`);
+    }
+    for (const key of ['memoryBytes', 'heapBytes'] as const) if (limits[key] !== undefined && (!Number.isSafeInteger(limits[key]) || limits[key]! < 0)) fail(`ZIP 容量限制 ${key} 无效。`);
   }
   private async read(offset: number, length: number): Promise<Uint8Array> {
-    if (offset < 0 || length < 0 || offset + length > this.size) fail('ZIP 文件记录越界。');
-    return this.source instanceof Uint8Array ? this.source.subarray(offset, offset + length)
+    if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(length) || offset < 0 || length < 0
+      || !Number.isSafeInteger(offset + length) || offset + length > this.size || length > 128 * 1024 * 1024) fail('ZIP 文件记录越界。');
+    const started = this.timings?.now();
+    const result = this.source instanceof Uint8Array ? this.source.subarray(offset, offset + length)
       : new Uint8Array(await this.source.slice(offset, offset + length).arrayBuffer());
+    if (started !== undefined) {
+      this.timings!.operation('archiveRead', this.timings!.now() - started);
+      this.timings!.count('archiveReadCalls'); this.timings!.count('archiveReadBytes', result.byteLength);
+    }
+    if (result.byteLength !== length) fail('ZIP 分段读取不完整。');
+    return result;
   }
   async inspect(): Promise<ZipEntry[]> {
-    if (this.size > this.limits.compressedBytes) fail('模型超过允许的压缩文件大小（2 GB）。');
+    if (this.size > this.limits.compressedBytes) fail(`模型超过当前允许的压缩文件大小（${formatCapacityBytes(this.limits.compressedBytes)}）。`);
     if (this.size < 22) fail('文件不是有效的 ZIP 模型包。');
     const tailStart = Math.max(0, this.size - 65_557);
     const tail = await this.read(tailStart, this.size - tailStart);
@@ -80,15 +115,21 @@ export class ModelArchive {
       const locator = await this.read(directoryEnd - 20, 20);
       const lv = new DataView(locator.buffer, locator.byteOffset, locator.length);
       if (lv.getUint32(0, true) !== 0x07064b50 || lv.getUint32(4, true) !== 0 || lv.getUint32(16, true) !== 1) fail('ZIP64 定位记录无效。');
+      const locatorOffset = directoryEnd - 20;
       directoryEnd = u64(lv, 8);
       const record = await this.read(directoryEnd, 56);
       const rv = new DataView(record.buffer, record.byteOffset, record.length);
-      if (rv.getUint32(0, true) !== 0x06064b50 || u64(rv, 4) < 44 || rv.getUint32(16, true) || rv.getUint32(20, true)
+      if (rv.getUint32(0, true) !== 0x06064b50 || u64(rv, 4) < 44
+        || !Number.isSafeInteger(directoryEnd + 12 + u64(rv, 4)) || directoryEnd + 12 + u64(rv, 4) !== locatorOffset
+        || rv.getUint32(16, true) || rv.getUint32(20, true)
         || u64(rv, 24) !== u64(rv, 32)) fail('ZIP64 中央目录记录无效。');
       count = u64(rv, 32); directorySize = u64(rv, 40); directoryOffset = u64(rv, 48);
     }
-    if (!count || count > this.limits.entries) fail('ZIP 文件数量超过限制，或包内没有文件。');
-    if (directorySize > 128 * 1024 * 1024 || directoryOffset + directorySize !== directoryEnd) fail('ZIP 中央目录范围无效。');
+    if (!count || count > this.limits.entries) fail(`ZIP 文件数量超过当前限制 ${this.limits.entries}，或包内没有文件。`);
+    if (directorySize > 128 * 1024 * 1024 || !Number.isSafeInteger(directoryOffset + directorySize) || directoryOffset + directorySize !== directoryEnd) fail('ZIP 中央目录范围无效。');
+    const directoryEstimate = directorySize * 3 + count * 256;
+    if (this.limits.memoryBytes !== undefined && directoryEstimate > this.limits.memoryBytes) throw new ResourceCapacityError('工作集内存', directoryEstimate, this.limits.memoryBytes, 'ZIP 中央目录预检');
+    if (this.limits.heapBytes !== undefined && directoryEstimate > this.limits.heapBytes) throw new ResourceCapacityError('对象与字符串内存', directoryEstimate, this.limits.heapBytes, 'ZIP 中央目录预检');
     this.directoryOffset = directoryOffset;
     const directory = await this.read(directoryOffset, directorySize);
     const dv = new DataView(directory.buffer, directory.byteOffset, directory.length);
@@ -129,10 +170,10 @@ export class ModelArchive {
       const canonical = name.toLowerCase();
       if (names.has(canonical)) fail('ZIP 中存在重复文件名。');
       names.add(canonical);
-      if (originalSize > this.limits.entryBytes) fail('ZIP 中单个文件超过解压大小限制。');
+      if (originalSize > this.limits.entryBytes) fail(`ZIP 中单个文件超过当前解压大小限制（${formatCapacityBytes(this.limits.entryBytes)}）。`);
       total += originalSize;
-      if (!Number.isSafeInteger(total) || total > this.limits.uncompressedBytes) fail('ZIP 解压后的总大小超过限制。');
-      if (offset + 30 + compressedSize > directoryOffset) fail('ZIP 本地文件记录越界。');
+      if (!Number.isSafeInteger(total) || total > this.limits.uncompressedBytes) fail(`ZIP 解压后的总大小超过当前限制（${formatCapacityBytes(this.limits.uncompressedBytes)}）。`);
+      if (!Number.isSafeInteger(offset + 30 + compressedSize) || offset + 30 + compressedSize > directoryOffset) fail('ZIP 本地文件记录越界。');
       entries.push({ name, originalName, originalSize, compressedSize, offset, flags, compression, crc: dv.getUint32(at + 16, true), nameBytes });
       at = next;
     }
@@ -141,32 +182,49 @@ export class ModelArchive {
     return entries;
   }
   async *chunks(entry: ZipEntry): AsyncGenerator<Uint8Array> {
-    const header = await this.read(entry.offset, 30);
+    // Most model entries are small. Read the local header, known-length name
+    // and small payload together instead of three File / HTTP range requests.
+    const prefixLength = 30 + entry.nameBytes.length;
+    const readLength = prefixLength + (entry.compressedSize <= 256 * 1024 ? entry.compressedSize : 0);
+    if (entry.offset + readLength > this.directoryOffset) fail('ZIP 本地文件记录越界。');
+    const header = await this.read(entry.offset, readLength);
     const hv = new DataView(header.buffer, header.byteOffset, header.length);
     if (hv.getUint32(0, true) !== 0x04034b50 || hv.getUint16(6, true) !== entry.flags || hv.getUint16(8, true) !== entry.compression) fail('ZIP 本地文件头与中央目录不一致。');
     const nameSize = hv.getUint16(26, true);
-    const localName = await this.read(entry.offset + 30, nameSize);
-    if (localName.length !== entry.nameBytes.length || localName.some((b, i) => b !== entry.nameBytes[i])) fail('ZIP 文件名记录不一致。');
+    const localName = header.subarray(30, prefixLength);
+    if (nameSize !== localName.length || localName.some((b, i) => b !== entry.nameBytes[i])) fail('ZIP 文件名记录不一致。');
     if (!(entry.flags & 8) && (hv.getUint32(14, true) !== entry.crc
       || (hv.getUint32(18, true) !== 0xffffffff && hv.getUint32(18, true) !== entry.compressedSize)
       || (hv.getUint32(22, true) !== 0xffffffff && hv.getUint32(22, true) !== entry.originalSize))) fail('ZIP 本地文件校验记录与中央目录不一致。');
     const start = entry.offset + 30 + nameSize + hv.getUint16(28, true);
-    if (start + entry.compressedSize > this.directoryOffset) fail('ZIP 数据范围无效。');
+    if (!Number.isSafeInteger(start + entry.compressedSize) || start + entry.compressedSize > this.directoryOffset) fail('ZIP 数据范围无效。');
     let crc = 0xffffffff; let size = 0; let output: Uint8Array[] = [];
     const accept = (data: Uint8Array) => {
       size += data.length;
       if (size > entry.originalSize || size > this.limits.entryBytes) fail('ZIP 实际解压大小超过文件目录。');
-      for (let i = 0; i < data.length; i++) crc = crcTable[(crc ^ data[i]) & 255] ^ (crc >>> 8);
+      const started = this.timings?.now();
+      crc = updateCrc(crc, data);
+      if (started !== undefined) {
+        this.timings!.operation('archiveCrc', this.timings!.now() - started);
+        this.timings!.count('archiveDecodedBytes', data.length);
+      }
       output.push(data);
     };
     const inflater = entry.compression === 8 ? new Inflate(data => accept(data)) : null;
     const step = 1024 * 1024;
-    for (let offset = 0; offset < entry.compressedSize; offset += step) {
-      const data = await this.read(start + offset, Math.min(step, entry.compressedSize - offset));
+    // A local extra field can occupy part or all of the prefetched bytes.
+    const prefetched = header.subarray(start - entry.offset);
+    for (let offset = 0; offset < entry.compressedSize;) {
+      const data = offset === 0 && prefetched.length ? prefetched
+        : await this.read(start + offset, Math.min(step, entry.compressedSize - offset));
       if (inflater) {
         for (let part = 0; part < data.length; part += 16 * 1024) {
           const piece = data.subarray(part, Math.min(part + 16 * 1024, data.length));
+          const started = this.timings?.now(), crcBefore = this.timings?.operationTotal('archiveCrc');
           inflater.push(piece, offset + part + piece.length === entry.compressedSize);
+          // Inflate 同步调用 accept/CRC；扣除已单列的 CRC，避免把同一 CPU 时间算两次。
+          if (started !== undefined) this.timings!.operation('archiveInflate',
+            this.timings!.now() - started - (this.timings!.operationTotal('archiveCrc') - crcBefore!));
           for (const chunk of output) yield chunk;
           output = [];
         }
@@ -175,6 +233,7 @@ export class ModelArchive {
         for (const chunk of output) yield chunk;
         output = [];
       }
+      offset += data.length;
     }
     if (entry.compressedSize === 0 && inflater) inflater.push(new Uint8Array(), true);
     for (const chunk of output) yield chunk;

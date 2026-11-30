@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
+using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -22,8 +24,10 @@ namespace BrightVision.Export
 
         internal void Add(string id, object value)
         {
+            long started = Stopwatch.GetTimestamp();
             string encoded = Json.Encode(value);
-            if (encoded.Length > 24 * 1024 * 1024) throw new InvalidDataException("A model record is too large; split the Revit view.");
+            owner.RecordSerializationTicks(Stopwatch.GetTimestamp() - started);
+            if (encoded.Length > 24 * 1024 * 1024) owner.Limit("单条模型记录过大，无法安全加载");
             if (records > 0 && (records >= 500 || buffer.Length + encoded.Length > 4 * 1024 * 1024)) Flush();
             if (records++ > 0) buffer.Append(',');
             if (!array) buffer.Append(Json.Encode(id)).Append(':');
@@ -43,6 +47,9 @@ namespace BrightVision.Export
         private readonly string destination;
         private readonly string temporary;
         private readonly FileStream file;
+        private readonly CompressionLevel compression;
+        private readonly ExportCapacityPolicy capacity;
+        private long diskBytesAtCheck, zipBytesAtDiskCheck, nextDiskCheckTick;
         private ZipArchive zip;
         private bool completed;
         private bool disposed;
@@ -51,6 +58,7 @@ namespace BrightVision.Export
         private readonly HashSet<string> entryNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly RecordSink components;
         private readonly RecordSink geometries;
+        private readonly BinaryGeometrySink binaryGeometries;
         private readonly RecordSink nodes;
         private readonly RecordSink materials;
         private readonly RecordSink properties;
@@ -60,25 +68,58 @@ namespace BrightVision.Export
         internal int GeometryCount { get { return geometryIds.Count; } }
         internal long TriangleCount { get; private set; }
         internal long ModelJsonBytes { get; private set; }
+        internal long BinaryGeometryBytes { get; private set; }
         internal int TextureCount { get; private set; }
         internal int AssetCount { get; private set; }
         internal long AssetBytes { get; private set; }
         private long jsonBytesWritten;
+        private long bufferedBinaryGeometryBytes;
+        private long serializationTicks, compressionTicks, geometryHashTicks;
+        private long recordCount;
+        internal string FailureReason { get; private set; }
+        internal long WrittenJsonBytes { get { return jsonBytesWritten; } }
+        internal long CurrentZipBytes { get { if (file == null || disposed || completed) return finalZipBytes; try { return file.Length; } catch (ObjectDisposedException) { return finalZipBytes; } } }
+        private long finalZipBytes;
+        internal double SerializationMilliseconds { get { return serializationTicks * 1000.0 / Stopwatch.Frequency; } }
+        internal double CompressionMilliseconds { get { return compressionTicks * 1000.0 / Stopwatch.Frequency; } }
+        internal double GeometryHashMilliseconds { get { return geometryHashTicks * 1000.0 / Stopwatch.Frequency; } }
+        internal void RecordSerializationTicks(long ticks) { serializationTicks += ticks; }
         internal readonly List<string> Warnings = new List<string>();
+        // Optional producer-thread observations. They describe reached checkpoints,
+        // not a timer heartbeat or a guarantee that the next operation will finish.
+        internal Action<string> ProgressChanged { get; set; }
 
-        internal PackageWriter(string path)
+        private void ReportProgress(string stage)
         {
+            Action<string> observer = ProgressChanged;
+            if (observer == null) return;
+            // Progress reporting must never interrupt or invalidate the ZIP transaction.
+            try { observer(stage); }
+            catch (Exception) { }
+        }
+
+        internal PackageWriter(string path) : this(path, true) { }
+        internal PackageWriter(string path, bool fastCompression) : this(path, fastCompression, ExportCapacityPolicy.Create()) { }
+        internal PackageWriter(string path, bool fastCompression, ExportCapacityPolicy capacityPolicy) : this(path, fastCompression, capacityPolicy, false) { }
+        internal PackageWriter(string path, bool fastCompression, ExportCapacityPolicy capacityPolicy, bool binaryGeometry)
+        {
+            if (capacityPolicy == null) throw new ArgumentNullException("capacityPolicy");
+            capacity = capacityPolicy;
+            compression = fastCompression ? CompressionLevel.Fastest : CompressionLevel.Optimal;
             destination = Path.GetFullPath(path);
             if (!Directory.Exists(Path.GetDirectoryName(destination))) throw new DirectoryNotFoundException("Choose an existing output folder.");
+            CheckDiskSpace(0, true);
             temporary = Path.Combine(Path.GetDirectoryName(destination), "." + Path.GetFileName(destination) + ".bright-" + Guid.NewGuid().ToString("N") + ".tmp");
             file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-            zip = new ZipArchive(file, ZipArchiveMode.Create, true, new UTF8Encoding(false));
+            zip = new ZipArchive(new CapacityStream(file, this), ZipArchiveMode.Create, true, new UTF8Encoding(false));
             components = new RecordSink(this, "components", "components", true);
             geometries = new RecordSink(this, "geometries", "g", false);
+            if (binaryGeometry) binaryGeometries = new BinaryGeometrySink(this);
             nodes = new RecordSink(this, "nodes", "n", false);
             materials = new RecordSink(this, "materials", "m", false);
             properties = new RecordSink(this, "properties", "p", false);
             AddMaterial("default", Fields("color", "#b5c4d5", "opacity", 1.0));
+            if (capacity.HardwareFallback) Warnings.Add("无法读取物理内存，自动容量已回退为 4 GiB；可在导出选项中手动调整。");
         }
 
         internal static Dictionary<string, object> Fields(params object[] pairs)
@@ -105,6 +146,7 @@ namespace BrightVision.Export
 
         internal string AddGeometry(double[] positions, int[] indices, double[] normals, double[] uv)
         {
+            long started = Stopwatch.GetTimestamp();
             if (positions.Length == 0 || positions.Length % 3 != 0 || indices.Length == 0 || indices.Length % 3 != 0 ||
                 normals.Length != positions.Length || uv.Length != positions.Length / 3 * 2) throw new InvalidDataException("Invalid mesh layout.");
             foreach (int index in indices) if (index < 0 || index >= positions.Length / 3) throw new InvalidDataException("Mesh index out of range.");
@@ -112,11 +154,13 @@ namespace BrightVision.Export
             foreach (double x in positions) Finite(x);
             foreach (double x in normals) Finite(x);
             foreach (double x in uv) Finite(x);
+            if (binaryGeometries != null) binaryGeometries.CheckSize(66, positions.Length, indices.Length, normals.Length, uv.Length);
+            byte[] packed;
             if (BitConverter.IsLittleEndian)
             {
                 // Same byte layout as BinaryWriter, with contiguous copies instead
                 // of hundreds of thousands of individual method calls per mesh.
-                byte[] bytes = new byte[checked(8 + positions.Length * 8 + indices.Length * 4 + normals.Length * 8 + uv.Length * 8)];
+                byte[] bytes = packed = new byte[checked(8 + positions.Length * 8 + indices.Length * 4 + normals.Length * 8 + uv.Length * 8)];
                 int offset = 0;
                 Buffer.BlockCopy(BitConverter.GetBytes(positions.Length), 0, bytes, offset, 4); offset += 4;
                 Buffer.BlockCopy(positions, 0, bytes, offset, positions.Length * 8); offset += positions.Length * 8;
@@ -135,11 +179,16 @@ namespace BrightVision.Export
                 foreach (double x in uv) writer.Write(x);
                 writer.Flush();
                 using (SHA256 hash = SHA256.Create()) id = "g-" + Hex(hash.ComputeHash(bytes.GetBuffer(), 0, checked((int)bytes.Length)));
+                packed = bytes.ToArray();
             }
-            if (geometryIds.Add(id))
+            geometryHashTicks += Stopwatch.GetTimestamp() - started;
+            if (!geometryIds.Contains(id))
             {
-                if (geometryIds.Count > 1000000) throw new InvalidDataException("Geometry limit exceeded.");
-                geometries.Add(id, Fields("type", "MESH", "positions", positions, "indices", indices, "normals", normals, "uv", uv));
+                if (geometryIds.Count >= 1000000) Limit("独立几何已达到 100 万条");
+                CheckRecordBudget();
+                if (binaryGeometries == null) geometries.Add(id, Fields("type", "MESH", "positions", positions, "indices", indices, "normals", normals, "uv", uv));
+                else binaryGeometries.Add(id, positions.Length, indices.Length, normals.Length, uv.Length, packed);
+                geometryIds.Add(id);
             }
             return id;
         }
@@ -151,22 +200,29 @@ namespace BrightVision.Export
         {
             if (matrix.Length != 16) throw new InvalidDataException("Invalid transform.");
             foreach (double value in matrix) Finite(value);
-            if (++NodeCount > 2000000) throw new InvalidDataException("Node limit exceeded.");
-            string id = "n-" + NodeCount.ToString("D9");
+            if (NodeCount >= 2000000) Limit("合并后的几何节点已达到 200 万条");
+            CheckRecordBudget();
+            string id = "n-" + (NodeCount + 1).ToString("D9");
             nodes.Add(id, Fields("geometry", geometryId, "material", materialId, "matrix", matrix));
+            NodeCount++;
             TriangleCount += triangles;
             return id;
         }
 
         internal void AddMaterial(string id, Dictionary<string, object> value)
-        { if (materialIds.Add(id)) materials.Add(id, value); }
+        { if (materialIds.Add(id)) { CheckRecordBudget(); materials.Add(id, value); } }
 
-        internal void AddProperties(string id, Dictionary<string, object> value) { properties.Add(id, value); }
+        internal void AddProperties(string id, Dictionary<string, object> value) { CheckRecordBudget(); properties.Add(id, value); }
+
+        // 索引版属性通过受控写入器直接输出 int 数组；兼容入口保留给旧夹具和其他调用方。
+        internal void AddProperties(string id, IJsonWritable value) { CheckRecordBudget(); properties.Add(id, value); }
 
         internal void AddComponent(Dictionary<string, object> value, string levelName, double? elevation, string category)
         {
-            if (++ComponentCount > 500000) throw new InvalidDataException("Component limit exceeded; export a smaller 3D view.");
+            if (ComponentCount >= 500000) Limit("构件记录已达到 50 万条");
+            CheckRecordBudget();
             components.Add(null, value);
+            ComponentCount++;
             LevelRecord level;
             if (!levels.TryGetValue(levelName, out level)) { level = new LevelRecord(elevation); levels.Add(levelName, level); }
             else if (!elevation.HasValue || !level.Elevation.HasValue || Math.Abs(level.Elevation.Value - elevation.Value) > 0.000001)
@@ -187,10 +243,63 @@ namespace BrightVision.Export
 
         internal void WriteText(string name, string text)
         {
+            long bytes = Encoding.UTF8.GetByteCount(text);
+            CheckUncompressedBudget(bytes);
+            CheckDiskSpace(0, true);
             RegisterEntry(name);
-            ZipArchiveEntry entry = zip.CreateEntry(name, CompressionLevel.Optimal);
+            long started = Stopwatch.GetTimestamp();
+            ZipArchiveEntry entry = zip.CreateEntry(name, compression);
             using (StreamWriter writer = new StreamWriter(entry.Open(), new UTF8Encoding(false))) writer.Write(text);
-            jsonBytesWritten = checked(jsonBytesWritten + Encoding.UTF8.GetByteCount(text));
+            compressionTicks += Stopwatch.GetTimestamp() - started;
+            jsonBytesWritten = checked(jsonBytesWritten + bytes);
+            CheckZipBudget();
+        }
+
+        internal void CheckRecordBudget()
+        { if (recordCount >= 8000000) Limit("模型数据记录已达到查看器的 800 万条上限"); recordCount++; }
+
+        private void CheckZipBudget()
+        { finalZipBytes = file.Length; if (finalZipBytes > capacity.MaximumZipBytes) Limit("ZIP 已超过所选 " + ExportCapacityPolicy.DisplayBytes(capacity.MaximumZipBytes) + " 容量上限"); }
+
+        private void CheckUncompressedBudget(long additionalBytes)
+        {
+            long remaining = capacity.MaximumUncompressedBytes - AssetBytes - jsonBytesWritten - BinaryGeometryBytes - bufferedBinaryGeometryBytes;
+            if (additionalBytes < 0 || remaining < 0 || additionalBytes > remaining)
+                Limit("未压缩数据超过所选 " + ExportCapacityPolicy.DisplayBytes(capacity.MaximumUncompressedBytes) + " 上限");
+        }
+
+        private void CheckDiskSpace(long additionalBytes, bool force)
+        {
+            long size = file == null ? 0 : file.Length, now = Stopwatch.GetTimestamp();
+            if (force || now >= nextDiskCheckTick || size - zipBytesAtDiskCheck >= 4L * 1024 * 1024)
+            {
+                try { diskBytesAtCheck = capacity.AvailableDiskBytes(Path.GetDirectoryName(destination)); }
+                catch (Exception error)
+                {
+                    if (!(error is IOException) && !(error is UnauthorizedAccessException) && !(error is NotSupportedException)) throw;
+                    Limit("无法检查导出磁盘的剩余空间：" + error.Message);
+                }
+                zipBytesAtDiskCheck = size; nextDiskCheckTick = now + Stopwatch.Frequency / 4;
+            }
+            long consumed = Math.Max(0, size - zipBytesAtDiskCheck);
+            if (diskBytesAtCheck < capacity.MinimumFreeDiskBytes || consumed > diskBytesAtCheck - capacity.MinimumFreeDiskBytes ||
+                additionalBytes > diskBytesAtCheck - capacity.MinimumFreeDiskBytes - consumed)
+                Limit("导出磁盘剩余空间不足，需保留 " + ExportCapacityPolicy.DisplayBytes(capacity.MinimumFreeDiskBytes) + " 可用空间；请更换导出磁盘或释放空间");
+        }
+
+        private void BeforeCompressedWrite(int bytes)
+        {
+            if (!String.IsNullOrEmpty(FailureReason)) throw new InvalidDataException(FailureReason);
+            long end = checked(file.Position + bytes), size = file.Length;
+            if (Math.Max(size, end) > capacity.MaximumZipBytes) Limit("ZIP 已超过所选 " + ExportCapacityPolicy.DisplayBytes(capacity.MaximumZipBytes) + " 容量上限");
+            CheckDiskSpace(Math.Max(0, end - size), false);
+        }
+
+        internal void Limit(string reason)
+        {
+            if (String.IsNullOrEmpty(FailureReason)) FailureReason = reason + "。当前已写构件 " + ComponentCount + "、节点 " + NodeCount + "、独立几何 " + GeometryCount
+                + "。可调整容量、输出磁盘或三维视图范围后重试；已存在的目标 ZIP 保持不变。";
+            throw new InvalidDataException(FailureReason);
         }
 
         private void RegisterEntry(string name)
@@ -202,6 +311,7 @@ namespace BrightVision.Export
                 if (part.Length == 0 || part == "." || part == ".." || part.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
                     throw new InvalidDataException("Invalid package path.");
             if (!entryNames.Add(name)) throw new InvalidDataException("Duplicate package entry: " + name);
+            if (entryNames.Count > 1000000) Limit("ZIP 条目超过查看器的 100 万项上限");
         }
 
         internal void AddJsonFile(string relativePath, object value)
@@ -221,20 +331,31 @@ namespace BrightVision.Export
                 throw new InvalidDataException("Unsupported texture asset.");
             using (FileStream source = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
-                if (source.Length > 512L * 1024 * 1024 || AssetBytes + source.Length > 2147483648L) throw new InvalidDataException("Exported assets exceed the package limit.");
+                if (source.Length > 512L * 1024 * 1024) Limit("单个附件超过 512 MiB");
+                CheckUncompressedBudget(source.Length);
+                CheckDiskSpace(0, true);
                 RegisterEntry(relativePath);
-                ZipArchiveEntry entry = zip.CreateEntry(relativePath, texture ? CompressionLevel.Fastest : CompressionLevel.Optimal);
+                ZipArchiveEntry entry = zip.CreateEntry(relativePath, texture ? CompressionLevel.Fastest : compression);
                 using (Stream target = entry.Open()) source.CopyTo(target);
                 AssetBytes = checked(AssetBytes + source.Length);
                 AssetCount++;
                 if (texture) TextureCount++;
+                CheckZipBudget();
             }
         }
 
         internal void Complete(Dictionary<string, object> manifest)
         {
+            if (!String.IsNullOrEmpty(FailureReason)) throw new InvalidDataException(FailureReason);
             if (ComponentCount == 0 || NodeCount == 0 || GeometryCount == 0) throw new InvalidDataException("The 3D view has no exported mesh geometry.");
-            components.Flush(); geometries.Flush(); nodes.Flush(); materials.Flush(); properties.Flush();
+            ReportProgress("packaging-records");
+            components.Flush(); ReportProgress("packaging-records");
+            if (binaryGeometries == null) geometries.Flush(); else binaryGeometries.Flush();
+            ReportProgress("packaging-records");
+            nodes.Flush(); ReportProgress("packaging-records");
+            materials.Flush(); ReportProgress("packaging-records");
+            properties.Flush(); ReportProgress("packaging-records");
+            ReportProgress("packaging-metadata");
             Dictionary<string, object> levelData = new Dictionary<string, object>(StringComparer.Ordinal);
             foreach (KeyValuePair<string, LevelRecord> level in levels)
             {
@@ -243,7 +364,9 @@ namespace BrightVision.Export
                 levelData.Add(level.Key, Fields("attribute", level.Value.Elevation.HasValue ? Fields("elevation", level.Value.Elevation.Value) : Fields(), "elements", groups));
             }
             WriteText("LevelInfo.json", Json.Encode(levelData));
+            ReportProgress("packaging-metadata");
             manifest["lengthUnit"] = "m";
+            if (binaryGeometries != null) manifest["geometryEncoding"] = "bv-geometry-v1";
             manifest["textureImages"] = TextureCount > 0;
             manifest["textureCount"] = TextureCount;
             manifest["assetCount"] = AssetCount;
@@ -259,25 +382,176 @@ namespace BrightVision.Export
             if (statistics == null) { statistics = Fields(); manifest["exportStatistics"] = statistics; }
             statistics["modelJsonBytes"] = ModelJsonBytes;
             statistics["modelJsonBytesScope"] = "model-json-excluding-manifest";
+            statistics["binaryGeometryBytes"] = BinaryGeometryBytes;
             statistics["assetBytes"] = AssetBytes;
-            statistics["exportDataBytes"] = checked(ModelJsonBytes + AssetBytes);
+            statistics["exportDataBytes"] = checked(ModelJsonBytes + BinaryGeometryBytes + AssetBytes);
+            statistics["compression"] = compression == CompressionLevel.Fastest ? "fastest" : "optimal";
+            statistics["recordSerializationMilliseconds"] = SerializationMilliseconds;
+            statistics["zipWriteMilliseconds"] = CompressionMilliseconds;
+            statistics["geometryValidationAndHashMilliseconds"] = GeometryHashMilliseconds;
+            statistics["capacityPolicy"] = capacity.Manifest();
+            manifest["capacityPolicy"] = capacity.Manifest();
             WriteText("manifest.json", Json.Encode(manifest));
+            ReportProgress("packaging-metadata");
+            ReportProgress("packaging-archive");
             zip.Dispose(); zip = null;
-            if (file.Length > 2147483648L) throw new InvalidDataException("Model ZIP exceeds the viewer's 2 GiB input limit; export a smaller view.");
-            file.Flush(true); file.Dispose();
+            CheckZipBudget();
+            finalZipBytes = file.Length;
+            ReportProgress("packaging-archive");
+            ReportProgress("packaging-flushing");
+            CheckDiskSpace(0, true);
+            try { file.Flush(true); }
+            catch (IOException error) { if (String.IsNullOrEmpty(FailureReason)) FailureReason = "导出磁盘写入失败：" + error.Message; throw; }
+            ReportProgress("packaging-flushing");
+            ReportProgress("committing");
+            file.Dispose();
             // Both paths are in the same folder. Replace is atomic and retains
             // the old destination on failure; never delete a user's old ZIP first.
             if (File.Exists(destination)) File.Replace(temporary, destination, null, true);
             else File.Move(temporary, destination);
             completed = true;
+            // Only the caller may publish the terminal successful export status.
+            ReportProgress("committing");
         }
 
         public void Dispose()
         {
             if (disposed) return; disposed = true;
-            if (zip != null) { zip.Dispose(); zip = null; }
-            file.Dispose();
-            if (!completed && File.Exists(temporary)) File.Delete(temporary);
+            Exception cleanupError = null;
+            try { if (zip != null) { zip.Dispose(); zip = null; } }
+            catch (Exception error) { cleanupError = error; }
+            try { file.Dispose(); }
+            catch (Exception error) { if (cleanupError == null) cleanupError = error; }
+            finally
+            {
+                if (binaryGeometries != null) binaryGeometries.Dispose();
+                try { if (!completed && File.Exists(temporary)) File.Delete(temporary); }
+                catch (Exception error)
+                {
+                    if (cleanupError == null) cleanupError = error;
+                    Warnings.Add("未能清理未完成导出的临时文件：" + temporary + "；" + error.Message);
+                }
+            }
+            // Cleanup is always attempted. A secondary dispose/delete failure
+            // must not replace the first recorded budget or disk-write failure.
+            if (cleanupError != null && String.IsNullOrEmpty(FailureReason)) ExceptionDispatchInfo.Capture(cleanupError).Throw();
+        }
+
+        private void WriteBinaryGeometry(string name, byte[] bytes, int length)
+        {
+            // Pending chunk bytes were charged before buffering. They remain
+            // part of the total while JSON and assets are written in between.
+            CheckUncompressedBudget(0);
+            CheckDiskSpace(0, true);
+            RegisterEntry(name);
+            long started = Stopwatch.GetTimestamp();
+            ZipArchiveEntry entry = zip.CreateEntry(name, compression);
+            using (Stream target = entry.Open())
+                for (int at = 0; at < length; at += 64 * 1024)
+                    target.Write(bytes, at, Math.Min(64 * 1024, length - at));
+            compressionTicks += Stopwatch.GetTimestamp() - started;
+            BinaryGeometryBytes = checked(BinaryGeometryBytes + length);
+            bufferedBinaryGeometryBytes -= length;
+            CheckZipBudget();
+        }
+
+        // Independent BV encoding. Float64 source coordinates and existing
+        // content identifiers are retained; rendering precision is a reader choice.
+        private sealed class BinaryGeometrySink : IDisposable
+        {
+            private const int TargetBytes = 16 * 1024 * 1024;
+            private const int MaximumBytes = 64 * 1024 * 1024;
+            private readonly PackageWriter owner;
+            private MemoryStream buffer;
+            private int records, chunk;
+            private static readonly byte[] Magic = Encoding.ASCII.GetBytes("BVGEOM01");
+
+            internal BinaryGeometrySink(PackageWriter owner) { this.owner = owner; }
+            private static long Align8(long value) { return checked((value + 7) / 8 * 8); }
+            internal int CheckSize(int idBytes, int positions, int indices, int normals, int uv)
+            {
+                long size = Align8(32L + idBytes) + positions * 8L;
+                size = Align8(size + indices * 4L) + normals * 8L + uv * 8L;
+                size = Align8(size);
+                if (size > MaximumBytes - 16) owner.Limit("单条二进制几何超过 64 MiB 分块上限");
+                return checked((int)size);
+            }
+
+            internal void Add(string id, int positions, int indices, int normals, int uv, byte[] packed)
+            {
+                byte[] idBytes = Encoding.UTF8.GetBytes(id);
+                if (id.Length == 0 || id.Length > 1024 || idBytes.Length > 4096) throw new InvalidDataException("Invalid geometry identifier.");
+                int recordBytes = CheckSize(idBytes.Length, positions, indices, normals, uv);
+                if (records > 0 && buffer.Length + recordBytes > TargetBytes) Flush();
+                long additional = recordBytes + (records == 0 ? 16L : 0L);
+                owner.CheckUncompressedBudget(additional);
+                if (buffer == null)
+                {
+                    buffer = new MemoryStream(Math.Max(TargetBytes, recordBytes + 16));
+                    buffer.Write(Magic, 0, Magic.Length);
+                    buffer.Write(new byte[8], 0, 8);
+                }
+                using (BinaryWriter writer = new BinaryWriter(buffer, Encoding.UTF8, true))
+                {
+                    long start = buffer.Position;
+                    writer.Write(recordBytes); writer.Write(idBytes.Length);
+                    writer.Write(positions); writer.Write(indices); writer.Write(normals); writer.Write(uv);
+                    writer.Write(0); writer.Write(0); writer.Write(idBytes);
+                    Pad(writer);
+                    int sourceAt = 4;
+                    writer.Write(packed, sourceAt, positions * 8); sourceAt += positions * 8 + 4;
+                    writer.Write(packed, sourceAt, indices * 4); sourceAt += indices * 4;
+                    Pad(writer);
+                    writer.Write(packed, sourceAt, normals * 8); sourceAt += normals * 8;
+                    writer.Write(packed, sourceAt, uv * 8);
+                    Pad(writer);
+                    if (buffer.Position - start != recordBytes) throw new InvalidDataException("Binary geometry record length mismatch.");
+                }
+                records++;
+                owner.bufferedBinaryGeometryBytes += additional;
+                // Do not retain a large single-record chunk until the next mesh.
+                if (buffer.Length >= TargetBytes) Flush();
+            }
+
+            private static void Pad(BinaryWriter writer)
+            { while ((writer.BaseStream.Position & 7) != 0) writer.Write((byte)0); }
+
+            internal void Flush()
+            {
+                if (records == 0) return;
+                int length = checked((int)buffer.Length);
+                buffer.Position = 8;
+                using (BinaryWriter writer = new BinaryWriter(buffer, Encoding.UTF8, true)) writer.Write(records);
+                owner.WriteBinaryGeometry("geometries/g" + (++chunk).ToString("D5") + ".bin", buffer.GetBuffer(), length);
+                buffer.Dispose(); buffer = null; records = 0;
+            }
+
+            public void Dispose() { if (buffer != null) { buffer.Dispose(); buffer = null; } }
+        }
+
+        // All compressed bytes, including assets and central-directory writes,
+        // pass this guard before reaching disk. ZIP64 remains ZipArchive's job.
+        private sealed class CapacityStream : Stream
+        {
+            private readonly FileStream inner; private readonly PackageWriter owner;
+            internal CapacityStream(FileStream inner, PackageWriter owner) { this.inner = inner; this.owner = owner; }
+            public override bool CanRead { get { return false; } } public override bool CanSeek { get { return true; } } public override bool CanWrite { get { return true; } }
+            public override long Length { get { return inner.Length; } }
+            public override long Position { get { return inner.Position; } set { inner.Position = value; } }
+            public override void Flush()
+            {
+                try { inner.Flush(); }
+                catch (IOException error) { if (String.IsNullOrEmpty(owner.FailureReason)) owner.FailureReason = "导出磁盘写入失败：" + error.Message; throw; }
+            }
+            public override long Seek(long offset, SeekOrigin origin) { return inner.Seek(offset, origin); }
+            public override int Read(byte[] buffer, int offset, int count) { throw new NotSupportedException(); }
+            public override void SetLength(long value) { throw new NotSupportedException(); }
+            public override void Write(byte[] buffer, int offset, int count)
+            {
+                owner.BeforeCompressedWrite(count);
+                try { inner.Write(buffer, offset, count); }
+                catch (IOException error) { if (String.IsNullOrEmpty(owner.FailureReason)) owner.FailureReason = "导出磁盘写入失败：" + error.Message; throw; }
+            }
         }
 
         private sealed class LevelRecord

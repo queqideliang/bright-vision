@@ -3,19 +3,20 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { brand, brandPresentation } from '../src/brand.ts';
 
-test('official company attribution survives both interface languages', () => {
+test('both interface languages show the uppercase product brand without a company name', () => {
   for (const language of ['zh', 'en'] as const) {
     const presentation = brandPresentation(language);
-    assert.ok(presentation.title.includes(brand.company));
+    assert.equal(presentation.title, 'BRIGHT VISION');
     assert.ok(presentation.copyright.includes(brand.company));
     assert.ok(presentation.copyright.includes('2026'));
     assert.ok(presentation.licenseSummary.includes('Apache-2.0'));
-    assert.equal(presentation.name, 'Bright Vision');
+    assert.equal(presentation.name, 'BRIGHT VISION');
+    assert.doesNotMatch(JSON.stringify(presentation), /崛亮视觉|Bright Vision|bright vision/);
   }
-  assert.match(brandPresentation('en').subtitle, /Local BIM workspace/);
+  assert.match(brandPresentation('en').subtitle, /Model viewing & review/);
   assert.doesNotMatch(brandPresentation('en').subtitle, /[\u3400-\u9fff]/);
-  assert.ok(brandPresentation('zh').subtitle.includes(brand.company));
-  assert.match(brandPresentation('zh').subtitle, /本地BIM工作台/);
+  assert.equal(brandPresentation('zh').subtitle, '模型查看 · 信息审核');
+  assert.match(brandPresentation('zh').subtitle, /模型查看/);
 });
 
 test('displayed product version matches package metadata and static document identifies the company', async () => {

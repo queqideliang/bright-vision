@@ -207,14 +207,14 @@ internal static class ExportFixture
         {
             byte[] pixels = BrandPixels.Create(size);
             if (pixels.Length != size * size * 4) throw new Exception("Brand icon dimensions failed.");
-            bool transparent = false, opaque = false, cyan = false, green = false;
+            bool transparent = false, opaque = false, blue = false, cyan = false;
             for (int i = 0; i < pixels.Length; i += 4)
             {
                 transparent |= pixels[i + 3] == 0; opaque |= pixels[i + 3] == 255;
-                cyan |= pixels[i] == 215 && pixels[i + 1] == 219 && pixels[i + 2] == 64;
-                green |= pixels[i] == 163 && pixels[i + 1] == 228 && pixels[i + 2] == 68;
+                blue |= pixels[i] == 245 && pixels[i + 1] == 126 && pixels[i + 2] == 8;
+                cyan |= pixels[i] == 201 && pixels[i + 1] == 183 && pixels[i + 2] == 8;
             }
-            if (!transparent || !opaque || !cyan || !green) throw new Exception("Original B/V mark lost its colors or transparency.");
+            if (!transparent || !opaque || !blue || !cyan) throw new Exception("BRIGHT VISION aperture mark lost its colors or transparency.");
             File.WriteAllBytes(Path.Combine(directory, "brand-icon-" + size + ".bgra"), pixels);
         }
     }

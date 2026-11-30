@@ -1,9 +1,9 @@
-﻿#requires -Version 5.1
+#requires -Version 5.1
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][string]$InstallerPath,
     [Parameter(Mandatory=$true)][string]$AddInUtilityPath,
-    [string]$ExpectedVersion='1.11.0',
+    [string]$ExpectedVersion='1.11.1',
     [string]$LegalDirectory
 )
 Set-StrictMode -Version Latest
@@ -27,13 +27,14 @@ foreach ($name in @('LICENSE','NOTICE')) { $expectedLegal[$name]=(Get-FileHash -
 Assert ($expectedLegal['LICENSE'] -ceq 'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30') 'Expected legal source is the complete Apache-2.0 canonical text.'
 Assert ([Reflection.AssemblyName]::GetAssemblyName($installer).Version.ToString() -ceq ($ExpectedVersion+'.0')) 'Installer assembly version must match its bundled exporter version.'
 Assert ([Diagnostics.FileVersionInfo]::GetVersionInfo($installer).FileVersion -ceq ($ExpectedVersion+'.0')) 'Installer file version must match its bundled exporter version.'
-Assert ([Diagnostics.FileVersionInfo]::GetVersionInfo($installer).CompanyName -ceq '崛亮视觉') 'Installer metadata must identify the company.'
-Assert ([Diagnostics.FileVersionInfo]::GetVersionInfo($installer).LegalCopyright -ceq 'Copyright 2026 崛亮视觉 (Bright Vision)') 'Installer metadata must preserve the company copyright.'
+Assert ([Diagnostics.FileVersionInfo]::GetVersionInfo($installer).CompanyName -ceq 'BRIGHT VISION') 'Installer metadata must identify the company.'
+Assert ([Diagnostics.FileVersionInfo]::GetVersionInfo($installer).LegalCopyright -ceq 'Copyright 2026 BRIGHT VISION') 'Installer metadata must preserve the company copyright.'
 function Invoke-Package([string]$Action,[string]$Years='2015,2016,2017,2018,2019,2020,2021,2022,2023,2024,2025,2026',[string]$Runtime='net10',[string]$Destination=$target) {
     $id=$Action+'-'+[Guid]::NewGuid().ToString('N')
     $stdout=Join-Path $testRoot ($id+'.json')
     $stderr=Join-Path $testRoot ($id+'.stderr.txt')
     $arguments='--action '+$Action+' --versions '+$Years+' --runtime '+$Runtime+' --addins-root "'+$Destination+'" --cache-root "'+$cache+'"'
+    if ($Action -eq 'Diagnose') { $arguments+=' --report-directory "'+(Join-Path $testRoot ($id+'-report'))+'"' }
     $process=Start-Process -FilePath $installer -ArgumentList $arguments -WindowStyle Hidden -Wait -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
     $text=[IO.File]::ReadAllText($stdout)
     if ($process.ExitCode -ne 0) { throw ($text+[IO.File]::ReadAllText($stderr)) }
@@ -43,18 +44,22 @@ function Invoke-Package([string]$Action,[string]$Years='2015,2016,2017,2018,2019
 }
 $validated=Invoke-Package 'Validate'
 Assert ($validated.results[0].PackageVersion -ceq $ExpectedVersion -and @($validated.results[0].Variants).Count -eq 14) 'Embedded bundle must match the expected independent build version and all variants.'
+$diagnosed=Invoke-Package 'Diagnose' '2020'
+Assert ($diagnosed.action -ceq 'Diagnose') 'Embedded read-only diagnostics returns its explicit operation identity.'
+Assert ((Test-Path -LiteralPath $diagnosed.summaryPath -PathType Leaf) -and (Test-Path -LiteralPath $diagnosed.reportPath -PathType Leaf)) 'A diagnostic request creates both readable summary and JSON in the requested report directory.'
+Assert (!(Test-Path -LiteralPath $target)) 'Diagnostics do not install the plugin or create the add-ins target.'
 $null=Invoke-Package 'Plan'
 Assert (!(Test-Path -LiteralPath $target)) 'Packaged planning must not create plugin files.'
 $installed=Invoke-Package 'Install'
 Assert (@($installed.results).Count -eq 12) 'Install all twelve explicit fixture years.'
 $cacheDirectory=@(Get-ChildItem -LiteralPath $cache -Directory | Sort-Object LastWriteTime)[-1].FullName
 $embedded=[IO.File]::ReadAllText((Join-Path $cacheDirectory 'bundle.json')) | ConvertFrom-Json
-Assert ($embedded.license -ceq 'Apache-2.0' -and $embedded.copyrightOwner -ceq '崛亮视觉') 'Embedded metadata identifies the community license and copyright owner.'
+Assert ($embedded.license -ceq 'Apache-2.0' -and $embedded.copyrightOwner -ceq 'BRIGHT VISION') 'Embedded metadata identifies the community license and copyright owner.'
 foreach ($name in @('LICENSE','NOTICE')) {
     $record=@($embedded.legalNotices | Where-Object name -eq $name)
     Assert ($record.Count -eq 1 -and $record[0].sha256 -ceq $expectedLegal[$name] -and (Get-FileHash -LiteralPath (Join-Path $cacheDirectory $name)).Hash -ieq $expectedLegal[$name]) 'Actual module includes the reviewed readable root legal text.'
 }
-Assert (@(Get-ChildItem -LiteralPath $cacheDirectory -Recurse -File).Count -eq 65) 'Full package contains 56 per-variant payload files and 9 metadata/helper/legal files.'
+Assert (@(Get-ChildItem -LiteralPath $cacheDirectory -Recurse -File).Count -eq 66) 'Full package contains 56 per-variant payload files and 10 metadata/helper/legal files.'
 Assert ((Get-ChildItem -LiteralPath (Join-Path $cacheDirectory 'payload') -Recurse -Filter '*.dll' -File).Count -eq 14) 'Embedded payload has exactly one owned DLL per variant.'
 Assert (@(Get-ChildItem -LiteralPath $cacheDirectory -Recurse -File | Where-Object {$_.Name -like 'BOS*.dll' -or $_.Name -like '*LegacyBridge.dll' -or $_.Name -like 'RevitAPI*.dll'}).Count -eq 0) 'No vendor, bridge, or Autodesk API DLL is embedded.'
 [void][Reflection.Assembly]::LoadFrom($utility)
@@ -77,7 +82,7 @@ foreach ($year in 2015..2026) {
     $app=$manifest.AddInApplications[0]
     Assert ($app.Name -ceq 'BV' -and $app.FullClassName -ceq 'BrightVision.Revit.App' -and !$app.AllowLoadingIntoExistingSession) "Official manifest $year has owned class, BV brand, and hot-load disabled."
     [xml]$registered=[IO.File]::ReadAllText((Join-Path $directory 'Bright.Vision.addin'))
-    Assert ($registered.RevitAddIns.AddIn.VendorDescription -ceq '崛亮视觉 · Bright Vision') "Installed $year vendor description identifies the company."
+    Assert ($registered.RevitAddIns.AddIn.VendorDescription -ceq 'BRIGHT VISION') "Installed $year vendor description identifies the company."
 }
 $null=Invoke-Package 'Uninstall'
 Assert (!(Test-Path -LiteralPath $target) -or @(Get-ChildItem -LiteralPath $target -Recurse -File -Force).Count -eq 0) 'Packaged uninstall leaves no owned fixture files.'

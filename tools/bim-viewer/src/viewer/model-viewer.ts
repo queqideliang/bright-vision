@@ -10,8 +10,11 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { BimComponent, BimGeometry, BimModel, BimNode } from '../model.ts';
 import { geometryBounds, materialSignature, texturePathCandidates, textureTransform, vertexNormals } from './geometry.ts';
 import { BoundsTree, TriangleIndex, canInstanceTransform, rayBoxDistance } from './spatial.ts';
+import { MIN_SHARED_INSTANCES, renderCellSize, renderRegionKey } from './batching.ts';
 import { NavigationControls } from './navigation-controls.ts';
 import { navigationUnitsPerMeter } from './navigation.ts';
+import { ModelLoadProgress } from './load-progress.ts';
+import type { ModelLoadTimings } from './load-progress.ts';
 import type { NavigationMode, NavigationState, NavigationUnit } from './navigation.ts';
 export type { NavigationMode, NavigationState, NavigationUnit } from './navigation.ts';
 
@@ -94,7 +97,7 @@ export class ModelViewer {
   private readonly raycaster = new Raycaster();
   private readonly pointer = new Vector2();
   private readonly resizeObserver: ResizeObserver;
-  private readonly selectionBox = new Box3Helper(new Box3(), 0x1688ff);
+  private readonly selectionBox = new Box3Helper(new Box3(), 0x087d71);
   private readonly sectionHelper = new Box3Helper(new Box3(), 0x0c997c);
   private readonly measurementRoot = new Group();
   private readonly materials = new Set<MeshPhongMaterial>();
@@ -130,6 +133,7 @@ export class ModelViewer {
   private grid: GridHelper | null = null;
   private disposed = false;
   private loadVersion = 0;
+  private loadProgress: ModelLoadProgress | null = null;
   private requestedFrame = 0;
   private pointerStart: { x: number; y: number; id: number } | null = null;
   private unavailable = false;
@@ -150,7 +154,7 @@ export class ModelViewer {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.outputColorSpace = SRGBColorSpace;
     this.renderer.localClippingEnabled = true;
-    this.renderer.setClearColor(0xeff3f8, 1);
+    this.renderer.setClearColor(0xf3f5f2, 1);
     this.renderer.domElement.className = 'model-canvas';
     this.renderer.domElement.setAttribute('aria-label', '三维模型，拖动旋转，滚轮缩放，单击选择构件');
     this.renderer.domElement.tabIndex = 0;
@@ -212,10 +216,11 @@ export class ModelViewer {
     this.resize();
   }
 
-  async load(model: BimModel): Promise<void> {
+  async load(model: BimModel, onLoadProgress?: (timings: ModelLoadTimings) => void): Promise<void> {
     if (this.disposed) throw new Error('查看器已关闭。');
     const version = ++this.loadVersion;
     this.clearModel();
+    this.loadProgress = new ModelLoadProgress(onLoadProgress);
     this.createWalkAvatar();
     try {
     this.componentIds = model.components.map((component) => component.id);
@@ -275,6 +280,15 @@ export class ModelViewer {
     }
     geometryBoxes.clear();
     if (this.bounds.isEmpty()) {
+      if (model.source?.format === 'IFC' && model.components.length > 0) {
+        model.warnings.push('IFC 中没有可显示的有效几何；构件信息与审核仍可使用，问题无法在三维中定位。');
+        this.createStateTexture(model.components.length);
+        this.navigation.setModelAvailable(false);
+        this.loadProgress.sceneReady();
+        this.requestRender();
+        this.onProgress?.('构件信息已就绪（无可显示几何）', 1);
+        return;
+      }
       this.clearModel();
       throw new Error('模型中没有可以显示的有效三角面。');
     }
@@ -283,6 +297,10 @@ export class ModelViewer {
     for (const box of this.componentBounds) if (!box.isEmpty()) box.translate(this.center.clone().negate());
     this.bounds.translate(this.center.clone().negate());
     this.createStateTexture(model.components.length);
+    // The full bounds are known before batches exist. Frame once so every
+    // subsequent batch can appear immediately without a final camera reset.
+    this.frameBox(this.bounds);
+    this.loadProgress.boundsReady();
     const normals = new Map<string, Float32Array>();
     const imageLookup = new Map<string, { bytes: Uint8Array; mimeType: string }>();
     for (const [path, image] of Object.entries(model.textures)) {
@@ -292,17 +310,19 @@ export class ModelViewer {
     }
     let rendered = 0;
     const sharedGeometry = new Map<string, { geometry: BufferGeometry; index: TriangleIndex }>();
+    // Yield once for the first preview, then share one event-loop opportunity
+    // across small batches. A single expensive batch can exceed this budget.
+    let batchYielded = false;
+    let batchSliceStarted = performance.now();
     for (const bucket of buckets.values()) {
       this.assertCurrent(version);
       const material = await this.createMaterial(bucket.raw, imageLookup, model, version);
       this.assertCurrent(version);
-      const divisions = Math.min(8, Math.max(1, Math.ceil(Math.cbrt(placements / 512))));
-      const cellSize = Math.max(this.bounds.getSize(new Vector3()).length() / divisions, 0.001);
+      const cellSize = renderCellSize(this.bounds.getSize(new Vector3()).length(), placements);
       const regions = new Map<string, Placement[]>();
       for (const placement of bucket.placements) {
         const p = placement.position;
-        const key = bucket.placements.length < 64 ? 'all' : [p.x - this.center.x - this.bounds.min.x, p.y - this.center.y - this.bounds.min.y, p.z - this.center.z - this.bounds.min.z]
-          .map(value => Math.floor(value / cellSize)).join(':');
+        const key = renderRegionKey(p, this.center, this.bounds.min, cellSize, bucket.placements.length);
         let region = regions.get(key);
         if (!region) { region = []; regions.set(key, region); }
         region.push(placement);
@@ -318,15 +338,23 @@ export class ModelViewer {
       }
       const instanced = new Set<Placement>();
       for (const group of repeated.values()) {
-        if (group.length < 4) continue;
+        if (group.length < MIN_SHARED_INSTANCES) continue;
+        const batchStarted = performance.now();
         const batch = this.buildInstancedBatch(group, material, normals, sharedGeometry);
         this.addBatch(batch);
+        this.loadProgress.batchBuilt(performance.now() - batchStarted);
         group.forEach(placement => instanced.add(placement));
         rendered += group.length;
-        this.onProgress?.('构建实例与空间索引', 0.25 + rendered / Math.max(1, placements) * 0.7);
-        this.requestRender();
-        await yieldFrame();
-        this.assertCurrent(version);
+        if (!batchYielded || performance.now() - batchSliceStarted >= 14) {
+          this.onProgress?.('构建实例与空间索引', 0.25 + rendered / Math.max(1, placements) * 0.7);
+          this.requestRender();
+          const yieldStarted = performance.now();
+          await yieldFrame();
+          this.assertCurrent(version);
+          this.loadProgress.batchYielded(performance.now() - yieldStarted);
+          batchYielded = true;
+          batchSliceStarted = performance.now();
+        }
       }
       const merged = region.filter(placement => !instanced.has(placement));
       let start = 0;
@@ -343,13 +371,21 @@ export class ModelViewer {
           indices += addedIndices;
           end++;
         }
+        const batchStarted = performance.now();
         const batch = this.buildBatch(merged, start, end, vertices, indices, material, normals);
         this.addBatch(batch);
+        this.loadProgress.batchBuilt(performance.now() - batchStarted);
         rendered += end - start;
-        this.onProgress?.('构建三维视图', 0.25 + rendered / Math.max(1, placements) * 0.7);
-        this.requestRender();
-        await yieldFrame();
-        this.assertCurrent(version);
+        if (!batchYielded || performance.now() - batchSliceStarted >= 14) {
+          this.onProgress?.('构建三维视图', 0.25 + rendered / Math.max(1, placements) * 0.7);
+          this.requestRender();
+          const yieldStarted = performance.now();
+          await yieldFrame();
+          this.assertCurrent(version);
+          this.loadProgress.batchYielded(performance.now() - yieldStarted);
+          batchYielded = true;
+          batchSliceStarted = performance.now();
+        }
         start = end;
       }
       }
@@ -364,9 +400,10 @@ export class ModelViewer {
     model.textures = Object.create(null);
     imageLookup.clear();
     this.addGrid();
-    this.focus();
     this.navigation.setUnit(model.units?.length ?? 'unknown');
     this.navigation.setModelAvailable(true);
+    this.loadProgress.sceneReady();
+    this.requestRender();
     this.onProgress?.('模型已就绪', 1);
     } catch (error) {
       if (!this.disposed && version === this.loadVersion) this.clearModel();
@@ -522,6 +559,9 @@ export class ModelViewer {
     batch.ghostMesh = ghost;
     this.modelRoot.add(batch.mesh, ghost);
     this.batches.push(batch);
+    const progress = this.loadProgress;
+    batch.mesh.onAfterRender = () => progress?.modelDrawn();
+    progress?.batchAttached();
   }
 
   private createStateTexture(count: number): void {
@@ -594,7 +634,7 @@ export class ModelViewer {
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBimComponentIndex = bimComponentIndex;');
       shader.fragmentShader = `uniform sampler2D bimStateMap;\nuniform vec2 bimStateSize;\nvarying float vBimComponentIndex;\n${shader.fragmentShader}`
         .replace('void main() {', `void main() {\nfloat bimIndex = floor(vBimComponentIndex + 0.5);\nvec2 bimUV = (vec2(mod(bimIndex, bimStateSize.x), floor(bimIndex / bimStateSize.x)) + 0.5) / bimStateSize;\nvec4 bimState = texture2D(bimStateMap, bimUV);\nif (${ghost ? 'bimState.r < 0.25 || bimState.r > 0.75' : 'bimState.r < 0.75'}) discard;`)
-        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03, 0.42, 1.0), bimState.g * 0.75);');
+        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.01, 0.40, 0.30), bimState.g * 0.75);');
     };
     material.clippingPlanes = this.sectionPlanes;
     material.customProgramCacheKey = () => `bim-component-state-v3-${ghost ? 'ghost' : 'solid'}`;
@@ -630,7 +670,7 @@ export class ModelViewer {
   private addGrid(): void {
     const size = this.bounds.getSize(new Vector3());
     const span = Math.max(size.x, size.y, size.z, 1);
-    this.grid = new GridHelper(span * 1.5, 24, 0xc9d3e0, 0xdde4ed);
+    this.grid = new GridHelper(span * 1.5, 24, 0xb4c4bc, 0xdce3dc);
     this.grid.rotation.x = Math.PI / 2;
     this.grid.position.z = this.bounds.min.z - span * 0.005;
     this.scene.add(this.grid);
@@ -1022,7 +1062,11 @@ export class ModelViewer {
     if (this.requestedFrame || this.disposed || this.unavailable) return;
     this.requestedFrame = requestAnimationFrame(() => {
       this.requestedFrame = 0;
-      if (!this.disposed && !this.unavailable) this.renderer.render(this.scene, this.camera);
+      if (!this.disposed && !this.unavailable) {
+        const draw = () => this.renderer.render(this.scene, this.camera);
+        if (this.loadProgress) this.loadProgress.renderFrame(draw);
+        else draw();
+      }
     });
   };
 
@@ -1108,6 +1152,8 @@ export class ModelViewer {
   }
 
   private clearModel(): void {
+    this.loadProgress?.cancel();
+    this.loadProgress = null;
     this.navigation?.setModelAvailable(false);
     this.navigation?.setUnit('unknown');
     this.clearWalkAvatar();

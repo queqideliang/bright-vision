@@ -5,6 +5,8 @@ export type QuantityKey = typeof QUANTITY_KEYS[number];
 export type QuantityStatus = 'available' | 'missing' | 'invalid' | 'unavailable';
 export type QuantityMode = 'component' | 'category' | 'level';
 export type QuantityLanguage = 'zh' | 'en';
+/** The metadata-only model index and the scene use the same source deduplication. */
+export type QuantityComponent = Pick<BimComponent, 'id' | 'category' | 'levelNames' | 'quantitySnapshot' | 'quantityIssue'> & { name?: string };
 export const QUANTITY_DEFINITIONS = Object.freeze({
   length: { unit: 'm', parameter: 'CURVE_ELEM_LENGTH' },
   area: { unit: 'm2', parameter: 'HOST_AREA_COMPUTED' },
@@ -111,7 +113,7 @@ function sourceKey(source: QuantitySourceElement): string {
 }
 
 /** A Revit element can produce several scene records; these are one quantity object per link placement. */
-function mergeQuantityObjects(universe: readonly BimComponent[]): QuantityObject[] {
+function mergeQuantityObjects(universe: readonly QuantityComponent[]): QuantityObject[] {
   const objects = new Map<string, QuantityObject>();
   const sceneIds = new Set<string>();
   for (const component of universe) {
@@ -155,11 +157,11 @@ function levelOf(item: QuantityObject, language: QuantityLanguage): string {
   return item.levels.size > 1 ? labels(language).multiLevel : ([...item.levels][0] || labels(language).noLevel);
 }
 
-function summarizeMetric(objects: readonly QuantityObject[], key: QuantityKey): QuantityMetricSummary {
+export function summarizeMetricValues<T>(items: readonly T[], get: (item: T) => Pick<QuantityMetric, 'status' | 'value'>): QuantityMetricSummary {
   const result: QuantityMetricSummary = { value: null, available: 0, missing: 0, invalid: 0, unavailable: 0, overflow: false };
   let sum = 0; let correction = 0;
-  for (const object of objects) {
-    const metric = object.metrics[key]; result[metric.status]++;
+  for (const item of items) {
+    const metric = get(item); result[metric.status]++;
     if (metric.status !== 'available') continue;
     const value = metric.value!;
     const next = sum + value;
@@ -174,13 +176,17 @@ function summarizeMetric(objects: readonly QuantityObject[], key: QuantityKey): 
   return result;
 }
 
+function totals(objects: readonly QuantityObject[]) {
+  return Object.fromEntries(QUANTITY_KEYS.map(key => [key, summarizeMetricValues(objects, object => object.metrics[key])])) as Record<QuantityKey, QuantityMetricSummary>;
+}
+
 function row(key: string, label: string, objects: readonly QuantityObject[], category: string, level: string): QuantityRow {
   const componentIds = objects.flatMap(object => object.componentIds);
   return {
     key, label, componentIds, count: objects.length, recordCount: componentIds.length,
     duplicateSources: componentIds.length - objects.length, category, level,
     sources: objects.flatMap(object => object.source ? [{ ...object.source }] : []),
-    metrics: Object.fromEntries(QUANTITY_KEYS.map(metric => [metric, summarizeMetric(objects, metric)])) as Record<QuantityKey, QuantityMetricSummary>,
+    metrics: totals(objects),
   };
 }
 
@@ -200,14 +206,15 @@ function rowsForObjects(objects: readonly QuantityObject[], mode: QuantityMode, 
 export interface QuantityIndex {
   buildRows(scope: readonly BimComponent[], mode: QuantityMode, language?: QuantityLanguage): QuantityRow[];
   summarize(scope: readonly BimComponent[], language?: QuantityLanguage): QuantityRow;
+  aggregate(scope: readonly QuantityComponent[]): { count: number; identifiedObjects: number; metrics: Record<QuantityKey, QuantityMetricSummary> };
 }
 
 /** Build once per loaded model, then query scopes without merging the full model again. */
-export function createQuantityIndex(universe: readonly BimComponent[]): QuantityIndex {
+export function createQuantityIndex(universe: readonly QuantityComponent[]): QuantityIndex {
   const objects = mergeQuantityObjects(universe);
   const bySceneId = new Map<string, QuantityObject>();
   for (const object of objects) for (const id of object.componentIds) bySceneId.set(id, object);
-  const select = (scope: readonly BimComponent[]): QuantityObject[] => {
+  const select = (scope: readonly QuantityComponent[]): QuantityObject[] => {
     const selected = new Set<QuantityObject>();
     for (const component of scope) {
       const object = bySceneId.get(component.id);
@@ -220,6 +227,10 @@ export function createQuantityIndex(universe: readonly BimComponent[]): Quantity
   return {
     buildRows: (scope, mode, language = 'zh') => rowsForObjects(select(scope), mode, language),
     summarize: (scope, language = 'zh') => row('total', labels(language).total, select(scope), '', ''),
+    aggregate(scope) {
+      const items = select(scope);
+      return { count: items.length, identifiedObjects: items.reduce((n, item) => n + Number(!!item.source), 0), metrics: totals(items) };
+    },
   };
 }
 
@@ -238,6 +249,7 @@ export interface QuantityCsvContext {
   modelName: string;
   scope: string;
   mode?: QuantityMode;
+  quantitySnapshotsExported?: boolean;
 }
 
 function csvCell(value: string | number | null): string {
@@ -254,9 +266,10 @@ export function quantityCsv(rows: readonly QuantityRow[], context: QuantityCsvCo
   const modeNames: Record<QuantityMode, string> = english
     ? { component: 'Component', category: 'Category', level: 'Level' }
     : { component: '构件', category: '类别', level: '楼层' };
+  const omitted = context.quantitySnapshotsExported === false && rows.every(item => !item.sources.length);
   const metadata = english
-    ? [['Model', context.modelName], ['Scope', context.scope], ['Source', 'Revit instance built-in parameters; no regional deduction rules'], ['Grouping', modeNames[context.mode ?? 'component']]]
-    : [['模型', context.modelName], ['范围', context.scope], ['来源', 'Revit 实例内置参数；未应用地区扣减规则'], ['分组', modeNames[context.mode ?? 'component']]];
+    ? [['Model', context.modelName], ['Scope', context.scope], ['Source', omitted ? 'Model component records (quantities omitted from export)' : 'Revit instance built-in parameters; no regional deduction rules'], ['Grouping', modeNames[context.mode ?? 'component']]]
+    : [['模型', context.modelName], ['范围', context.scope], ['来源', omitted ? '模型构件记录（未导出工程量）' : 'Revit 实例内置参数；未应用地区扣减规则'], ['分组', modeNames[context.mode ?? 'component']]];
   const head = english
     ? ['Key', 'Name', 'Category', 'Level', 'Quantity objects', 'Scene records', 'Duplicate source records', 'Component IDs', 'Source elements']
     : ['标识', '名称', '类别', '楼层', '计量对象数', '模型记录数', '重复来源记录数', '构件标识', '来源构件'];

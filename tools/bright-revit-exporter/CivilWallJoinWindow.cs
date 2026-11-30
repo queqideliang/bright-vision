@@ -1,4 +1,4 @@
-// Copyright 2026 崛亮视觉 (Bright Vision). SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 BRIGHT VISION. SPDX-License-Identifier: Apache-2.0
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -41,12 +41,12 @@ namespace BrightVision.Revit
         {
             if (initial == null || reader == null || revision == null) throw new ArgumentNullException("initial/reader/revision");
             this.reader = reader; this.revision = revision; SelectedFocusElements = new List<CivilElementRecord>();
-            Title = "BV · 墙体交接核算 · 崛亮视觉"; Icon = Branding.Icon(32); Width = 1340; Height = 900; MinWidth = 1080; MinHeight = 720;
+            Title = "BV · 墙体交接核算 · BRIGHT VISION"; Icon = Branding.Icon(32); Width = 1340; Height = 900; MinWidth = 1080; MinHeight = 720;
             WindowStartupLocation = WindowStartupLocation.CenterOwner; Background = Brushes.White; FontFamily = new FontFamily("Microsoft YaHei UI"); FontSize = 12; ShowInTaskbar = false;
             Grid root = new Grid(); root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); root.RowDefinitions.Add(new RowDefinition()); root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); Content = root;
             var header = new Border { Background = new SolidColorBrush(Color.FromRgb(17,35,55)), Padding = new Thickness(20,12,20,12) };
             var heading = new StackPanel(); heading.Children.Add(new TextBlock { Text = "墙体交接体积与逐条扣量", FontSize = 22, Foreground = Brushes.White });
-            heading.Children.Add(new TextBlock { Text = "崛亮视觉 · Bright Vision  |  " + CivilWallJoinCore.MethodId + " · 项目约定", Foreground = Brushes.Aquamarine, Margin = new Thickness(0,4,0,0) }); header.Child = heading; root.Children.Add(header);
+            heading.Children.Add(new TextBlock { Text = "BRIGHT VISION  |  " + CivilWallJoinCore.MethodId + " · 项目约定", Foreground = Brushes.Aquamarine, Margin = new Thickness(0,4,0,0) }); header.Child = heading; root.Children.Add(header);
             var controls = new StackPanel { Margin = new Thickness(20,10,20,8) }; var request = new WrapPanel();
             Choices(scope, new[] { Choice("view","当前活动视图"),Choice("selection","当前选择"),Choice("project","当前工程根文档") }, initial.Scope);
             Choices(phase, phases, initial.PhaseId); Choices(option, options, initial.DesignOptionId); Choices(view, views, initialView);

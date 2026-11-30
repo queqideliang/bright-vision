@@ -1,5 +1,5 @@
 #requires -Version 5.1
-# Copyright 2026 崛亮视觉 (Bright Vision). SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 BRIGHT VISION. SPDX-License-Identifier: Apache-2.0
 [CmdletBinding()]
 param([string]$OutputPath='', [string]$FrameworkDirectory='')
 $ErrorActionPreference='Stop'
@@ -19,7 +19,7 @@ $arguments=@('/nologo','/noconfig','/target:library','/platform:anycpu','/langve
 $framework=if($FrameworkDirectory){[IO.Path]::GetFullPath($FrameworkDirectory)}else{Join-Path $workspace 'tools\revit-reference-cache\framework\net45'}
 if(!$FrameworkDirectory-and!(Test-Path -LiteralPath (Join-Path $framework 'mscorlib.dll'))){$framework=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'}
 foreach($name in @('mscorlib.dll','System.dll','System.Core.dll','System.IO.Compression.dll','System.Runtime.Serialization.dll','System.Xml.dll')){$reference=Join-Path $framework $name;if(!(Test-Path -LiteralPath $reference -PathType Leaf)){throw('Missing existing Framework reference: '+$reference)};$arguments+='/reference:'+$reference}
-$sources=@('Json.cs','PackageWriter.cs','QuantitySnapshot.cs','CivilQuantityModel.cs','CivilWallRuleTemplates.cs','CivilWallFacts.cs','CivilWallReadControl.cs','RevitWallCutoutReader.cs','RevitCivilWallReader.cs')|ForEach-Object{Join-Path $module $_}
+$sources=@('Json.cs','PackageWriter.cs','ExportCapacityPolicy.cs','QuantitySnapshot.cs','CivilQuantityModel.cs','CivilWallRuleTemplates.cs','CivilWallFacts.cs','CivilWallReadControl.cs','RevitWallCutoutReader.cs','RevitCivilWallReader.cs')|ForEach-Object{Join-Path $module $_}
 $sources+=@('CivilWallApiStubs.cs','CivilWallReaderFixture.cs')|ForEach-Object{Join-Path $PSScriptRoot $_}
 $sourceHashes=@($sources|ForEach-Object{[ordered]@{path=$_;sha256=(Get-FileHash -LiteralPath $_).Hash.ToLowerInvariant()}})
 $arguments+=$sources

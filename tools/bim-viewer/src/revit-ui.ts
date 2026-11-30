@@ -28,7 +28,7 @@ export function mountRevitUI() {
     const statusMessages = {
       'not-needed': '未检测到 Revit。仍可直接打开导出的模型 ZIP，无需安装 Revit。',
       ready: '已检测到 Revit，可安装或修复导出插件。',
-      installed: '导出插件已注册。重启 Revit，在 BV → bright vision 面板打开“土建原始量工作台”或“本地导出模型 ZIP”。',
+      installed: '导出插件已注册。重启 Revit，在 BV → BRIGHT VISION 面板打开“土建原始量工作台”或“本地导出模型 ZIP”。',
       deferred: 'Revit 正在运行。请保存模型并关闭全部 Revit 窗口，再点“重新检测”。',
       failed: '插件操作未完成。请重新检测后重试，或查看详情。',
       busy: '正在处理 Revit 插件，请稍候…',
@@ -39,7 +39,10 @@ export function mountRevitUI() {
       : pending ? tr('正在处理 Revit 插件，请稍候…')
       : tr(statusMessages[state.status]);
     element('revit-status').dataset.status = available ? state.status : 'web';
-    element('revit-optional').textContent = tr('没有 Revit 也能直接查看已导出的模型 ZIP。');
+    element('revit-optional').textContent = [
+      tr('在 Revit 中打开源模型，选择 BV → BRIGHT VISION → 本地导出模型 ZIP。选择三维视图和保存位置，导出后在本工作台点击“打开模型”。'),
+      tr('没有 Revit 也能直接查看已导出的模型 ZIP。'),
+    ].join(' ');
     element('revit-host-heading').textContent = tr('检测到的 Revit');
     element('revit-registration-heading').textContent = tr('插件注册');
     const hosts = element('revit-hosts');

@@ -1,9 +1,10 @@
-﻿#requires -Version 5.1
+#requires -Version 5.1
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
     [Parameter(Mandatory = $true)][string]$BuildManifestPath,
-    [string]$OutputPath = (Join-Path $PSScriptRoot 'artifacts\BV-1.11.0'),
+    [string]$OutputPath = (Join-Path $PSScriptRoot 'artifacts\BV-1.15.0'),
     [string]$LegalDirectory,
+    [string]$ExpectedPackageVersion = '1.15.0',
     [switch]$AllowPartial
 )
 Set-StrictMode -Version Latest
@@ -18,7 +19,10 @@ for ($cursor=$output;$cursor;$cursor=[IO.Path]::GetDirectoryName($cursor)) {
 }
 $manifest = [IO.File]::ReadAllText($source) | ConvertFrom-Json
 if ($manifest.packageId -ne 'BrightVision.RevitExporter' -or $manifest.addinId -ne '6F12FA44-368B-4E47-9197-3DE316D5392A' -or $manifest.fullClassName -ne 'BrightVision.Revit.App') { throw 'Unexpected source-built exporter identity.' }
-if ($manifest.packageVersion -cne '1.11.0') { throw 'This installer source requires the 1.11.0 exporter build manifest.' }
+$expectedVersion = $null
+if (![version]::TryParse($ExpectedPackageVersion, [ref]$expectedVersion)) { throw 'ExpectedPackageVersion must be an explicit valid version.' }
+if ($manifest.packageVersion -cne $ExpectedPackageVersion) { throw "This installer build requires the $ExpectedPackageVersion exporter build manifest." }
+$converterNames = @('Bright.Vision.Converter.node.exe','Bright.Vision.Converter.cjs','Bright.Vision.Converter.json','Bright.Vision.Converter.LICENSE')
 if ([string]::IsNullOrWhiteSpace($LegalDirectory)) {
     $legalCandidates = @((Join-Path (Split-Path $PSScriptRoot -Parent) 'bright-open-source\legal'), (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent))
     $LegalDirectory = @($legalCandidates | Where-Object { (Test-Path -LiteralPath (Join-Path $_ 'LICENSE') -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $_ 'NOTICE') -PathType Leaf) } | Select-Object -First 1)
@@ -39,7 +43,7 @@ $legalSha=[Security.Cryptography.SHA256]::Create()
 try { $licenseHash=([BitConverter]::ToString($legalSha.ComputeHash($legalBytes['LICENSE']))).Replace('-','').ToLowerInvariant() }
 finally { $legalSha.Dispose() }
 if ($licenseHash -cne 'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30') { throw 'LICENSE must match the reviewed complete Apache-2.0 canonical text.' }
-if ([Text.Encoding]::UTF8.GetString($legalBytes['NOTICE']) -notmatch 'Copyright 2026 崛亮视觉 \(Bright Vision\)') { throw 'NOTICE must retain the company copyright.' }
+if ([Text.Encoding]::UTF8.GetString($legalBytes['NOTICE']) -notmatch 'Copyright 2026 BRIGHT VISION') { throw 'NOTICE must retain the product copyright.' }
 $built = @($manifest.variants | Where-Object { $_.buildStatus -eq 'built' })
 if (!$built.Count) { throw 'No successfully built variants are available.' }
 $years = @($built.year | Sort-Object -Unique)
@@ -61,31 +65,74 @@ foreach ($variant in $built) {
     if (!$dll.StartsWith($sourceRoot.TrimEnd('\')+'\',[StringComparison]::OrdinalIgnoreCase)) { throw 'Exporter path escapes its build directory.' }
     $record = @($variant.files | Where-Object { $_.name -eq 'Bright.Vision.Revit.dll' })
     if ($record.Count -ne 1 -or !(Test-Path -LiteralPath $dll -PathType Leaf) -or (Get-FileHash -LiteralPath $dll).Hash -ne $record[0].sha256 -or (Get-Item -LiteralPath $dll).Length -ne $record[0].size) { throw "Invalid/stale exporter bytes: $id" }
+    $sourceNames = @{}
+    foreach ($file in @($variant.files)) {
+        if ([string]$file.name -notin (@('Bright.Vision.Revit.dll') + $converterNames) -or $sourceNames.ContainsKey([string]$file.name)) { throw "Unapproved or duplicate source payload filename: $($file.name)" }
+        $sourceNames[[string]$file.name] = $true
+    }
+    $converterRecords = @($variant.files | Where-Object { $_.name -in $converterNames })
+    if ($converterRecords.Count -notin @(0,4)) { throw "The optional converter must contain all four approved files: $id" }
+    $converterSources = @{}
+    foreach ($name in $converterNames) {
+        $path = Join-Path ([IO.Path]::GetDirectoryName($dll)) $name
+        if (!$converterRecords.Count) {
+            if (Test-Path -LiteralPath $path) { throw "Unrecorded converter payload: $path" }
+            continue
+        }
+        $entry = @($converterRecords | Where-Object { $_.name -eq $name })
+        if ($entry.Count -ne 1 -or !(Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing converter payload: $path" }
+        for ($cursor=$path;$cursor;$cursor=[IO.Path]::GetDirectoryName($cursor)) {
+            if ((Get-Item -LiteralPath $cursor -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Converter inputs cannot use links or junctions: $path" }
+        }
+        if ([string]$entry[0].sha256 -notmatch '^[0-9a-fA-F]{64}$' -or [long]$entry[0].size -lt 1 -or (Get-Item -LiteralPath $path).Length -ne [long]$entry[0].size -or (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne [string]$entry[0].sha256) { throw "Invalid/stale converter bytes: $path" }
+        $converterSources[$name] = $path
+    }
     $directory = Join-Path $module "payload\$id"
     [void][IO.Directory]::CreateDirectory($directory)
     Copy-Item -LiteralPath $dll -Destination (Join-Path $directory 'Bright.Vision.Revit.dll')
-    $xml = '<?xml version="1.0" encoding="utf-8"?><RevitAddIns><AddIn Type="Application"><Name>BV</Name><Assembly>Bright.Vision.Revit.dll</Assembly><AddInId>6F12FA44-368B-4E47-9197-3DE316D5392A</AddInId><FullClassName>BrightVision.Revit.App</FullClassName><VendorId>BRVI</VendorId><VendorDescription>崛亮视觉 · Bright Vision</VendorDescription><AllowLoadIntoExistingSession>false</AllowLoadIntoExistingSession><AllowLoadingIntoExistingSession>false</AllowLoadingIntoExistingSession></AddIn></RevitAddIns>'
+    $xml = '<?xml version="1.0" encoding="utf-8"?><RevitAddIns><AddIn Type="Application"><Name>BV</Name><Assembly>Bright.Vision.Revit.dll</Assembly><AddInId>6F12FA44-368B-4E47-9197-3DE316D5392A</AddInId><FullClassName>BrightVision.Revit.App</FullClassName><VendorId>BRVI</VendorId><VendorDescription>BRIGHT VISION</VendorDescription><AllowLoadIntoExistingSession>false</AllowLoadIntoExistingSession><AllowLoadingIntoExistingSession>false</AllowLoadingIntoExistingSession></AddIn></RevitAddIns>'
     [IO.File]::WriteAllText((Join-Path $directory 'Bright.Vision.addin'),$xml,$utf8)
     foreach ($name in @('LICENSE','NOTICE')) { [IO.File]::WriteAllBytes((Join-Path $directory ('Bright.Vision.'+$name)), $legalBytes[$name]) }
-    $files = @('Bright.Vision.Revit.dll','Bright.Vision.addin','Bright.Vision.LICENSE','Bright.Vision.NOTICE') | ForEach-Object {
+    foreach ($name in $converterNames) {
+        if ($converterSources.ContainsKey($name)) { Copy-Item -LiteralPath $converterSources[$name] -Destination (Join-Path $directory $name) }
+    }
+    $payloadNames = @('Bright.Vision.Revit.dll','Bright.Vision.addin','Bright.Vision.LICENSE','Bright.Vision.NOTICE') + @($converterNames | Where-Object { $converterSources.ContainsKey($_) })
+    $files = $payloadNames | ForEach-Object {
         $file=Join-Path $directory $_
         [ordered]@{ name=$_;size=(Get-Item -LiteralPath $file).Length;sha256=(Get-FileHash -LiteralPath $file).Hash.ToLowerInvariant() }
     }
     $variants += [ordered]@{ id=$id;year=[string]$variant.year;runtime=[string]$variant.runtime;files=@($files);hostVerification=$false;notes=@($variant.notes) }
 }
 $legalRecords = @('LICENSE','NOTICE') | ForEach-Object { $path=Join-Path $module $_; [ordered]@{name=$_;size=(Get-Item -LiteralPath $path).Length;sha256=(Get-FileHash -LiteralPath $path).Hash.ToLowerInvariant()} }
-$bundle = [ordered]@{ schemaVersion=2;packageId='BrightVision.RevitExporter';packageVersion=[string]$manifest.packageVersion;productName='BV / 崛亮视觉 · Bright Vision';license='Apache-2.0';copyrightOwner='崛亮视觉';legalNotices=@($legalRecords);variants=$variants }
+$bundle = [ordered]@{ schemaVersion=2;packageId='BrightVision.RevitExporter';packageVersion=[string]$manifest.packageVersion;productName='BV / BRIGHT VISION';license='Apache-2.0';copyrightOwner='BRIGHT VISION';legalNotices=@($legalRecords);variants=$variants }
 [IO.File]::WriteAllText((Join-Path $module 'bundle.json'),($bundle | ConvertTo-Json -Depth 12),$utf8)
-foreach ($name in @('Manage-BrightVisionPlugin.ps1','LegacyMigration.ps1','BridgeMigration.ps1','RevitHosts.ps1','Invoke-BrightVisionSetup.ps1','README.md')) { Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination (Join-Path $module $name) }
+foreach ($name in @('Manage-BrightVisionPlugin.ps1','LegacyMigration.ps1','BridgeMigration.ps1','RevitHosts.ps1','Invoke-BrightVisionSetup.ps1','Collect-BrightVisionDiagnostics.ps1','README.md')) { Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination (Join-Path $module $name) }
 Copy-Item -LiteralPath $source -Destination (Join-Path $output 'exporter-build-manifest.json')
 $zip = Join-Path $output 'Bright.Vision.module.zip'
-$entries = @('payload','bundle.json','LICENSE','NOTICE','Manage-BrightVisionPlugin.ps1','LegacyMigration.ps1','BridgeMigration.ps1','RevitHosts.ps1','Invoke-BrightVisionSetup.ps1','README.md') | ForEach-Object { Join-Path $module $_ }
+$entries = @('payload','bundle.json','LICENSE','NOTICE','Manage-BrightVisionPlugin.ps1','LegacyMigration.ps1','BridgeMigration.ps1','RevitHosts.ps1','Invoke-BrightVisionSetup.ps1','Collect-BrightVisionDiagnostics.ps1','README.md') | ForEach-Object { Join-Path $module $_ }
 Compress-Archive -LiteralPath $entries -DestinationPath $zip -CompressionLevel Optimal
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $exe = Join-Path $output 'Bright.Vision-Setup.exe'
+$assemblyVersion = '{0}.{1}.{2}.{3}' -f $expectedVersion.Major,$expectedVersion.Minor,[Math]::Max(0,$expectedVersion.Build),[Math]::Max(0,$expectedVersion.Revision)
+$setupSource = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'BrightVisionSetup.cs'))
+foreach ($attribute in @('AssemblyVersion','AssemblyFileVersion','AssemblyInformationalVersion')) {
+    $pattern = '(?m)^\[assembly: ' + $attribute + '\("[^"\r\n]+"\)\]\r?$'
+    if ([regex]::Matches($setupSource,$pattern).Count -ne 1) { throw "Expected one installer $attribute attribute." }
+    $value = if ($attribute -eq 'AssemblyInformationalVersion') { $ExpectedPackageVersion } else { $assemblyVersion }
+    $setupSource = [regex]::Replace($setupSource,$pattern,('[assembly: ' + $attribute + '("' + $value + '")]'))
+}
+$setupSource = [regex]::Replace($setupSource,'(?<=Revit 插件安装 )\d+\.\d+\.\d+(?:\.\d+)?',$ExpectedPackageVersion)
+$generatedSource = Join-Path $output 'BrightVisionSetup.generated.cs'
+[IO.File]::WriteAllText($generatedSource,$setupSource,$utf8)
 $arguments = @('/nologo','/target:winexe','/platform:anycpu','/optimize+','/codepage:65001',
     '/reference:System.dll','/reference:System.Core.dll','/reference:System.Drawing.dll','/reference:System.Windows.Forms.dll','/reference:System.IO.Compression.dll','/reference:System.Web.Extensions.dll',
-    "/win32manifest:$(Join-Path $PSScriptRoot 'BrightVisionSetup.manifest')", "/resource:$zip,BrightVision.Module.zip", "/out:$exe",(Join-Path $PSScriptRoot 'BrightVisionSetup.cs'))
+    "/win32manifest:$(Join-Path $PSScriptRoot 'BrightVisionSetup.manifest')", "/resource:$zip,BrightVision.Module.zip", "/out:$exe",$generatedSource)
+$brandIcon = Join-Path $PSScriptRoot '..\bright-revit-exporter\assets\bright-vision.ico'
+if (!(Test-Path -LiteralPath $brandIcon -PathType Leaf)) { throw 'Missing BRIGHT VISION icon; run tools/bim-viewer/scripts/build-brand-icon.mjs.' }
+$arguments += '/win32icon:' + [IO.Path]::GetFullPath($brandIcon)
+$brandHeader = Join-Path $PSScriptRoot '..\bright-revit-exporter\assets\identity\app-64.png'
+if (!(Test-Path -LiteralPath $brandHeader -PathType Leaf)) { throw 'Missing BRIGHT VISION header; run tools/bim-viewer/scripts/build-brand-assets.mjs.' }
+$arguments += '/resource:' + [IO.Path]::GetFullPath($brandHeader) + ',BrightVision.Brand.png'
 & $compiler @arguments
 if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe)) { throw 'Installer compilation failed.' }
 [pscustomobject]@{ Installer=$exe;SHA256=(Get-FileHash -LiteralPath $exe).Hash;SupportedYears=$years;Variants=@($built.id);Installed=$false }

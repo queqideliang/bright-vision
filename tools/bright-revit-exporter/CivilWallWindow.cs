@@ -1,4 +1,4 @@
-// Copyright 2026 崛亮视觉 (Bright Vision). SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 BRIGHT VISION. SPDX-License-Identifier: Apache-2.0
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -53,7 +53,7 @@ namespace BrightVision.Revit
             this.read = read; this.readWithRules = readWithRules; this.revision = revision;
             this.confirmDiscard = confirmDiscard ?? (message => MessageBox.Show(this, message, "BV · 未保存的工程设置", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes);
             SelectedFocusElements = new List<CivilElementRecord>();
-            Title = "BV · 墙体试算与台账 · 崛亮视觉"; Icon = Branding.Icon(32);
+            Title = "BV · 墙体试算与台账 · BRIGHT VISION"; Icon = Branding.Icon(32);
             Width = 1320; Height = 900; MinWidth = 1080; MinHeight = 720; MaxHeight = Math.Max(720, SystemParameters.WorkArea.Height - 24);
             WindowStartupLocation = WindowStartupLocation.CenterOwner; ShowInTaskbar = false;
             Background = Brushes.White; FontFamily = new FontFamily("Microsoft YaHei UI"); FontSize = 12;
@@ -63,7 +63,7 @@ namespace BrightVision.Revit
             Border header = new Border { Background = ColorBrush(17,35,55), Padding = new Thickness(20,12,20,12) };
             StackPanel title = new StackPanel();
             title.Children.Add(new TextBlock { Text = "墙体面积、体积与逐条台账", FontSize = 21, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White });
-            title.Children.Add(new TextBlock { Text = "崛亮视觉 · Bright Vision  |  " + CivilWallCalculator.RuleId + " · " + CivilWallCalculator.AreaRuleId + " · 项目约定", Foreground = ColorBrush(99,225,198), Margin = new Thickness(0,4,0,0) });
+            title.Children.Add(new TextBlock { Text = "BRIGHT VISION  |  " + CivilWallCalculator.RuleId + " · " + CivilWallCalculator.AreaRuleId + " · 项目约定", Foreground = ColorBrush(99,225,198), Margin = new Thickness(0,4,0,0) });
             header.Child = title; root.Children.Add(header);
             StackPanel controls = new StackPanel { Margin = new Thickness(20,10,20,6) };
             WrapPanel request = new WrapPanel();

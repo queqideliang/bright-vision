@@ -11,7 +11,7 @@ import { cp, link, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, unlink,
 const run = promisify(execFile);
 const project = fileURLToPath(new URL('../', import.meta.url));
 const script = path.join(project, 'scripts/prepare-revit.mjs');
-const frozen = path.resolve(process.env.BRIGHT_REVIT_TEST_BUNDLE || path.join(project, '../bright-revit-installer/artifacts/BV-1.7.0-final/module'));
+const frozen = path.resolve(process.env.BRIGHT_REVIT_TEST_BUNDLE || path.join(project, '../bright-revit-installer/artifacts/BV-1.15.5-release/module'));
 // Public source CI has no redistributed Autodesk SDK or compiled module. Only
 // these integration fixtures skip there. A present local module runs every
 // check; malformed or changed modules remain failures, never skips.
@@ -19,7 +19,7 @@ const integrationTest = (name: string, callback: (context: TestContext) => Promi
   test(name, { skip: existsSync(frozen) ? false : 'Reviewed Revit module absent: build with local licensed API references, explicitly review it, then run these integration checks.' }, callback);
 const workspace = path.join(project, 'test-results');
 const digest = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
-const helperNames = ['bundle.json', 'Manage-BrightVisionPlugin.ps1', 'RevitHosts.ps1', 'LegacyMigration.ps1', 'BridgeMigration.ps1', 'Invoke-BrightVisionSetup.ps1', 'README.md', 'LICENSE', 'NOTICE'];
+const helperNames = ['bundle.json', 'Manage-BrightVisionPlugin.ps1', 'RevitHosts.ps1', 'LegacyMigration.ps1', 'BridgeMigration.ps1', 'Invoke-BrightVisionSetup.ps1', 'Collect-BrightVisionDiagnostics.ps1', 'README.md', 'LICENSE', 'NOTICE'];
 
 async function fixture(t: { after(callback: () => Promise<void>): void }, clone = true) {
   await mkdir(workspace, { recursive: true });
@@ -46,12 +46,12 @@ test('unified Revit packaging requires an explicit preview opt-in before any fil
   await assert.rejects(stat(f.target), { code: 'ENOENT' });
 });
 
-integrationTest('preview copies all 14 frozen 1.7.0 variants and every verified helper', async t => {
+integrationTest('preview copies all 14 frozen 1.15.5 variants and every verified helper', async t => {
   const f = await fixture(t, false);
   const result = await prepare(frozen, f.target);
-  assert.match(result.stdout, /preview Revit component 1\.7\.0: 14 variants, 65 files/);
+  assert.match(result.stdout, /preview Revit component 1\.15\.5: 14 variants, 66 files/);
   const manifest = JSON.parse(await readFile(path.join(f.target, 'bundle.json'), 'utf8'));
-  assert.equal(manifest.packageVersion, '1.7.0');
+  assert.equal(manifest.packageVersion, '1.15.5');
   assert.equal(manifest.variants.length, 14);
   for (const helper of helperNames) assert.equal(digest(await readFile(path.join(f.target, helper))), digest(await readFile(path.join(frozen, helper))), helper);
   for (const variant of manifest.variants) {
@@ -98,7 +98,7 @@ integrationTest('unexpected source and generated files are preserved and block p
   assert.equal(await readFile(note, 'utf8'), 'PRESERVE');
 });
 
-integrationTest('old or incomplete bundles cannot enter the 1.7.0 preview', async t => {
+integrationTest('old or incomplete bundles cannot enter the 1.15.5 preview', async t => {
   for (const mutate of [
     (value: { packageVersion: string; variants: unknown[] }) => { value.packageVersion = '1.4.0'; },
     (value: { packageVersion: string; variants: unknown[] }) => { value.variants.pop(); },

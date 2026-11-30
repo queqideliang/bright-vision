@@ -15,7 +15,7 @@ $fixture = Join-Path $testOutput 'QuantitySnapshotFixture.exe'
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $arguments = @('/nologo','/noconfig','/target:exe','/platform:anycpu','/optimize+','/codepage:65001','/langversion:5','/nostdlib+',('/out:' + $fixture))
 foreach ($name in @('mscorlib.dll','System.dll','System.Core.dll','System.IO.Compression.dll')) { $arguments += '/reference:' + (Join-Path $frameworkDirectory $name) }
-foreach ($name in @('Json.cs','PackageWriter.cs','QuantitySnapshot.cs','RevitQuantityReader.cs')) { $arguments += Join-Path $moduleDirectory $name }
+foreach ($name in @('Json.cs','PackageWriter.cs','ExportCapacityPolicy.cs','QuantitySnapshot.cs','RevitQuantityReader.cs')) { $arguments += Join-Path $moduleDirectory $name }
 $arguments += Join-Path $PSScriptRoot 'QuantityApiStubs.cs'
 $arguments += Join-Path $PSScriptRoot 'QuantitySnapshotFixture.cs'
 & $compiler @arguments

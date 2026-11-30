@@ -6,6 +6,7 @@ import './quantity-ui.css';
 
 export interface QuantityContext {
   modelName: string;
+  quantitySnapshotsExported?: boolean;
   all: readonly BimComponent[];
   filtered: readonly BimComponent[];
   selected: readonly BimComponent[];
@@ -119,7 +120,6 @@ export class QuantityPanel {
     this.exportButton.disabled = !this.rows.length || context.filtering;
     this.find('quantity-range').textContent = context.filtering ? tr('正在更新筛选结果，请稍候…')
       : tr('范围：{0}。显示操作不裁剪计量几何；“当前选择”随选中对象变化。', { '0': this.scopeLabel(context) });
-    this.find('quantity-source').textContent = tr('来源：Revit 实例参数，采用其原始计量口径；本表不计算地区规则扣减。点击名称定位构件。');
     const summary = this.summary!;
     this.find('quantity-coverage').textContent = tr('{0} 个计量对象 · {1} 条模型记录 · 合并 {2} 条重复来源记录', {
       '0': summary.count.toLocaleString(locale()), '1': summary.recordCount.toLocaleString(locale()),
@@ -139,11 +139,19 @@ export class QuantityPanel {
     }
     const notice = this.find('quantity-missing');
     const noSnapshots = components.length > 0 && components.every(component => !component.quantitySnapshot && !component.quantityIssue);
+    const omitted = context.quantitySnapshotsExported === false && noSnapshots;
+    this.find('quantity-source').textContent = omitted
+      ? tr('来源：模型构件记录。点击名称定位构件。')
+      : tr('来源：Revit 实例参数，采用其原始计量口径；本表不计算地区规则扣减。点击名称定位构件。');
     const anyMissing = QUANTITY_KEYS.some(key => summary.metrics[key].available < summary.count || summary.metrics[key].overflow);
     notice.hidden = !components.length || !anyMissing;
-    notice.textContent = noSnapshots
-      ? tr('此模型包没有计量快照，当前仅统计对象数。请用 BV 1.4.0 或更新插件重新导出；缺失量不会按零计算。')
-      : tr('部分指标缺失、无效或不可读取，合计只包含有效值。将鼠标停在数值上可查看覆盖情况。');
+    if (omitted) {
+      notice.textContent = tr('此次导出未包含工程量，当前仅统计构件数。需要工程量时，请在 Revit 导出设置中勾选“导出完整工程属性与工程量（高级）”，再重新导出。');
+    } else if (noSnapshots && context.quantitySnapshotsExported === undefined) {
+      notice.textContent = tr('此模型包没有计量快照，当前仅统计对象数。请用 BV 1.4.0 或更新插件重新导出；缺失量不会按零计算。');
+    } else {
+      notice.textContent = tr('部分指标缺失、无效或不可读取，合计只包含有效值。将鼠标停在数值上可查看覆盖情况。');
+    }
     this.renderRows();
   }
 
@@ -209,7 +217,7 @@ export class QuantityPanel {
     if (!this.rows.length) return;
     try {
       const csv = quantityCsv(this.rows, { language: getLanguage(), modelName: context.modelName,
-        scope: this.scopeLabel(context), mode: this.mode.value as QuantityMode });
+        scope: this.scopeLabel(context), mode: this.mode.value as QuantityMode, quantitySnapshotsExported: context.quantitySnapshotsExported });
       const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
       const link = document.createElement('a');
       const name = context.modelName.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').slice(0, 100) || 'model';

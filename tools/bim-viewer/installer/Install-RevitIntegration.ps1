@@ -98,7 +98,7 @@ function Invoke-RevitIntegrationCore {
             $result.results = $operations
             $result.status = if ($RequestedAction -eq 'Install') {'installed'} else {'ready'}
             $result.code = if ($RequestedAction -eq 'Install') {'installed'} else {'uninstalled'}
-            $result.message = if ($RequestedAction -eq 'Install') {'Revit exporter registration is complete. Restart Revit and open BV > bright vision.'} else {'The managed exporter was removed and its legacy registrations restored where applicable.'}
+            $result.message = if ($RequestedAction -eq 'Install') {'Revit exporter registration is complete. Restart Revit and open BV > BRIGHT VISION.'} else {'The managed exporter was removed and its legacy registrations restored where applicable.'}
             foreach ($hostResult in $result.hosts) {
                 if ($hostResult.year -notin $years) { continue }
                 $hostResult.managed = $RequestedAction -eq 'Install'

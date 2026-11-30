@@ -86,7 +86,7 @@ namespace BrightVision.Export
             return value.ToString("0.00", CultureInfo.InvariantCulture) + " " + units[unit] + "（" + bytes.Value.ToString("N0", CultureInfo.InvariantCulture) + " 字节）";
         }
 
-        internal static string Summary(SourceModelSize source, bool isModified, long? zipBytes, long modelJsonBytes, long assetBytes = 0)
+        internal static string Summary(SourceModelSize source, bool isModified, long? zipBytes, long modelJsonBytes, long assetBytes = 0, long binaryGeometryBytes = 0)
         {
             string sourceText = source.Status == "unsaved" ? "未保存，大小不可用"
                 : source.Status == "cloud-or-nonfilesystem" ? "云模型或非文件路径，大小不可用"
@@ -96,8 +96,9 @@ namespace BrightVision.Export
             return description + "\n导出 ZIP（磁盘实际大小）：" + FormatBytes(zipBytes)
                 + "\nRVT → ZIP：" + comparison
                 + "\n模型 JSON 数据（压缩前，不含 manifest）：" + FormatBytes(modelJsonBytes)
+                + (binaryGeometryBytes > 0 ? "\n二进制几何（压缩前）：" + FormatBytes(binaryGeometryBytes) : "")
                 + (assetBytes > 0 ? "\n贴图与二维附件（压缩前）：" + FormatBytes(assetBytes) : "")
-                + "\n导出数据 → ZIP 大小：" + ComparisonText(Compare(checked(modelJsonBytes + assetBytes), zipBytes))
+                + "\n导出数据 → ZIP 大小：" + ComparisonText(Compare(checked(modelJsonBytes + binaryGeometryBytes + assetBytes), zipBytes))
                 + "（ZIP 另含 manifest 和目录开销）"
                 + "\n以上比较所选三维视图与所选附件的导出包和主 RVT；不是完整 RVT 的无损压缩，链接 RVT 文件大小未计入源大小。";
         }

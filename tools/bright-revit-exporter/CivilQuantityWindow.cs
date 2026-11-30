@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Text;
 using System.Windows;
@@ -33,6 +34,7 @@ namespace BrightVision.Revit
         private readonly CheckBox issuesOnly = new CheckBox();
         private readonly Button refreshButton = new Button();
         private readonly Button csvButton = new Button();
+        private readonly Button basicReportButton = new Button();
         private readonly Button focusButton = new Button();
         private readonly Button projectButton = new Button();
         private readonly Button loadProjectButton = new Button();
@@ -46,6 +48,7 @@ namespace BrightVision.Revit
         private readonly TabControl tabs = new TabControl();
         private readonly DataGrid quantities = new DataGrid();
         private readonly DataGrid problems = new DataGrid();
+        private readonly DataGrid basicQuantities = new DataGrid();
         private readonly DispatcherTimer revisionTimer = new DispatcherTimer();
         private List<CivilElementRecord> filteredElements = new List<CivilElementRecord>();
         private List<ProblemRow> problemRows = new List<ProblemRow>();
@@ -72,7 +75,7 @@ namespace BrightVision.Revit
             this.read = read;
             this.getRevision = getRevision;
             SelectedFocusElements = new List<CivilElementRecord>();
-            Title = "BV · 土建原始量工作台";
+            Title = "BRIGHT VISION · 墙梁板柱基础数量（原始量）";
             Icon = Branding.Icon(32);
             Width = 1300; Height = 900; MinWidth = 1050; MinHeight = 720;
             MaxHeight = Math.Max(620, SystemParameters.WorkArea.Height - 24);
@@ -84,7 +87,7 @@ namespace BrightVision.Revit
             FontSize = 12;
 
             Grid layout = new Grid { Background = Brushes.White };
-            foreach (GridLength height in new[] { new GridLength(80), GridLength.Auto, GridLength.Auto,
+            foreach (GridLength height in new[] { new GridLength(72), GridLength.Auto, GridLength.Auto,
                 GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto })
                 layout.RowDefinitions.Add(new RowDefinition { Height = height });
             Content = layout;
@@ -94,11 +97,11 @@ namespace BrightVision.Revit
             headerContent.Children.Add(new Image { Source = Branding.Icon(32), Width = 36, Height = 36,
                 Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center });
             StackPanel heading = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            heading.Children.Add(new TextBlock { Text = "土建原始量工作台", FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White });
-            heading.Children.Add(new TextBlock { Text = "bright vision  ·  Revit 原生参数量", Foreground = Brush(99, 225, 198), Margin = new Thickness(0, 3, 0, 0) });
+            heading.Children.Add(new TextBlock { Text = "墙 · 梁 · 板 · 柱  基础数量", FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White });
+            heading.Children.Add(new TextBlock { Text = "BRIGHT VISION  ·  读取 → 核查 → 定位 → 导出", Foreground = Brush(99, 225, 198), Margin = new Thickness(0, 3, 0, 0) });
             headerContent.Children.Add(heading); header.Child = headerContent; layout.Children.Add(header);
 
-            Grid request = new Grid { Margin = new Thickness(20, 14, 20, 0) };
+            Grid request = new Grid { Margin = new Thickness(20, 10, 20, 0) };
             foreach (double width in new[] { 150.0, 230.0, 270.0 }) request.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(width) });
             request.ColumnDefinitions.Add(new ColumnDefinition());
             ConfigureChoice(scopePicker, new List<CivilChoice> {
@@ -117,14 +120,14 @@ namespace BrightVision.Revit
             refreshButton.Click += delegate { RefreshSnapshot(); };
             Grid.SetColumn(refreshButton, 3); request.Children.Add(refreshButton); Grid.SetRow(request, 1); layout.Children.Add(request);
 
-            StackPanel context = new StackPanel { Margin = new Thickness(20, 10, 20, 0) };
+            StackPanel context = new StackPanel { Margin = new Thickness(20, 6, 20, 0) };
             context.Children.Add(new TextBlock { Text = "原始量保留 Revit 参数口径，不是清单 / 定额净量、模板量或建筑面积；视图剖切不会裁算整构件量。",
                 Foreground = Brush(112, 77, 23), TextWrapping = TextWrapping.Wrap });
             scopeSummary.Text = "范围、阶段与设计选项须明确选择后读取。";
             scopeSummary.TextWrapping = TextWrapping.Wrap; scopeSummary.Foreground = Brush(92, 108, 126); scopeSummary.Margin = new Thickness(0, 5, 0, 0);
             context.Children.Add(scopeSummary);
             status.Text = "尚未读取数据。"; status.TextWrapping = TextWrapping.Wrap; status.Margin = new Thickness(0, 5, 0, 0); context.Children.Add(status);
-            WrapPanel projectBar = new WrapPanel { Margin = new Thickness(0, 9, 0, 0) };
+            WrapPanel projectBar = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
             projectButton.Content = "计量工程设置…"; projectButton.Padding = new Thickness(10, 5, 10, 5);
             projectButton.Click += delegate { EditProject(); }; projectBar.Children.Add(projectButton);
             loadProjectButton.Content = "打开工程…"; loadProjectButton.Padding = new Thickness(10, 5, 10, 5); loadProjectButton.Margin = new Thickness(7, 0, 0, 0);
@@ -135,7 +138,7 @@ namespace BrightVision.Revit
             context.Children.Add(projectBar);
             Grid.SetRow(context, 2); layout.Children.Add(context);
 
-            Grid filters = new Grid { Margin = new Thickness(20, 13, 20, 12) };
+            Grid filters = new Grid { Margin = new Thickness(20, 9, 20, 8) };
             filters.ColumnDefinitions.Add(new ColumnDefinition());
             foreach (double width in new[] { 160.0, 180.0, 130.0, 100.0 }) filters.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(width) });
             search.MinHeight = 31; search.Padding = new Thickness(8, 5, 8, 5);
@@ -145,7 +148,8 @@ namespace BrightVision.Revit
             ConfigureChoice(levelPicker, new List<CivilChoice> { new CivilChoice { Id = "", Label = "全部原始楼层" } }, "");
             ConfigureChoice(groupPicker, new List<CivilChoice> {
                 new CivilChoice { Id = "element", Label = "构件明细" }, new CivilChoice { Id = "kind", Label = "按类别汇总" }, new CivilChoice { Id = "level", Label = "按原生楼层" },
-                new CivilChoice { Id = "quantity-level", Label = "按计量层汇总" }, new CivilChoice { Id = "segment", Label = "按施工段汇总" }
+                new CivilChoice { Id = "quantity-level", Label = "按计量层汇总" }, new CivilChoice { Id = "segment", Label = "按施工段汇总" },
+                new CivilChoice { Id = "type", Label = "按类别和类型" }, new CivilChoice { Id = "level-type", Label = "按楼层和类型" }
             }, "element");
             FrameworkElement kindControl = Labeled("业务类别", kindPicker); Grid.SetColumn(kindControl, 1); filters.Children.Add(kindControl);
             FrameworkElement levelControl = Labeled("原生参照楼层", levelPicker); Grid.SetColumn(levelControl, 2); filters.Children.Add(levelControl);
@@ -153,7 +157,7 @@ namespace BrightVision.Revit
             issuesOnly.Content = "仅问题"; issuesOnly.VerticalAlignment = VerticalAlignment.Bottom; issuesOnly.Margin = new Thickness(10, 0, 0, 8);
             Grid.SetColumn(issuesOnly, 4); filters.Children.Add(issuesOnly);
             filters.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); filters.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            WrapPanel projectFilters = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
+            WrapPanel projectFilters = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
             ConfigureChoice(quantityLevelPicker, new List<CivilChoice> { new CivilChoice { Id = "", Label = "全部计量层" } }, "");
             ConfigureChoice(segmentPicker, new List<CivilChoice> { new CivilChoice { Id = "", Label = "全部施工段" } }, "");
             quantityLevelPicker.Width = 220; segmentPicker.Width = 220;
@@ -166,12 +170,13 @@ namespace BrightVision.Revit
             tables.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             tables.RowDefinitions.Add(new RowDefinition());
             summary.FontWeight = FontWeights.SemiBold; summary.Margin = new Thickness(0, 0, 0, 6); tables.Children.Add(summary);
-            totals.TextWrapping = TextWrapping.Wrap; totals.Foreground = Brush(74, 94, 115); totals.Margin = new Thickness(0, 0, 0, 10);
+            totals.TextWrapping = TextWrapping.Wrap; totals.Foreground = Brush(74, 94, 115); totals.Margin = new Thickness(0, 0, 0, 6);
             Grid.SetRow(totals, 1); tables.Children.Add(totals);
             ConfigureGrid(quantities); ConfigureGrid(problems);
             AddColumn(quantities, "构件 / 分组", "Label", 185);
             AddColumn(quantities, "构件 ID", "ElementId", 80);
             AddColumn(quantities, "业务类别", "KindName", 95);
+            AddColumn(quantities, "族 / 类型", "TypeText", 180);
             AddColumn(quantities, "原生参照楼层", "LevelName", 105);
             AddColumn(quantities, "计量层", "QuantityLevelName", 105);
             AddColumn(quantities, "施工段", "SegmentName", 105);
@@ -197,18 +202,37 @@ namespace BrightVision.Revit
             notices.TextWrapping = TextWrapping.Wrap; notices.Foreground = Brush(108, 86, 46); notices.Margin = new Thickness(8);
             issuePanel.Children.Add(notices); Grid.SetRow(problems, 1); issuePanel.Children.Add(problems);
             tabs.Items.Add(new TabItem { Header = "模型检查", Content = issuePanel });
+            ConfigureGrid(basicQuantities);
+            AddColumn(basicQuantities, "类别", "Name", 70);
+            AddColumn(basicQuantities, "已识别 / 纳入", "CountText", 115);
+            AddColumn(basicQuantities, "原生长度 m", "LengthText", 130);
+            AddColumn(basicQuantities, "原生面积 m²", "AreaText", 130);
+            AddColumn(basicQuantities, "原生体积 m³", "VolumeText", 130);
+            AddColumn(basicQuantities, "需核查对象", "IssueCount", 95);
+            AddColumn(basicQuantities, "覆盖与口径", "StateText", 390);
+            Style basicStyle = new Style(typeof(DataGridRow));
+            basicStyle.Setters.Add(new Setter(FrameworkElement.ToolTipProperty, new Binding("Detail"))); basicQuantities.RowStyle = basicStyle;
+            basicQuantities.SelectionChanged += delegate { UpdateActions(); };
+            Grid overview = new Grid(); overview.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); overview.RowDefinitions.Add(new RowDefinition());
+            overview.Children.Add(new TextBlock { Text = "1. 核对四类数量及有效覆盖  →  2. 在明细 / 模型检查中复核  →  3. 导出基础数量报告包\n柱包含结构柱和建筑柱；两类柱在明细和类型报表中分别保留。无记录、缺项、不适用与真实零值分别显示。", TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(7), Foreground = Brush(75, 99, 124), LineHeight = 20 });
+            Grid.SetRow(basicQuantities, 1); overview.Children.Add(basicQuantities);
+            tabs.Items.Add(new TabItem { Header = "四类数量总览", Content = overview });
             tabs.SelectionChanged += delegate { UpdateActions(); };
             Grid.SetRow(tabs, 2); tables.Children.Add(tabs); Grid.SetRow(tables, 4); layout.Children.Add(tables);
 
-            Border footer = new Border { Background = Brush(245, 247, 250), Padding = new Thickness(20, 12, 20, 12), Margin = new Thickness(0, 12, 0, 0),
+            Border footer = new Border { Background = Brush(245, 247, 250), Padding = new Thickness(20, 10, 20, 10), Margin = new Thickness(0, 8, 0, 0),
                 BorderBrush = Brush(222, 229, 237), BorderThickness = new Thickness(0, 1, 0, 0) };
             DockPanel actions = new DockPanel();
             StackPanel buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
             csvButton.Content = "导出当前量表 CSV…"; csvButton.Padding = new Thickness(12, 6, 12, 6); csvButton.Margin = new Thickness(0, 0, 8, 0); csvButton.Click += SaveCsv;
+            basicReportButton.Content = "导出数量报告包…"; basicReportButton.Padding = new Thickness(12, 6, 12, 6); basicReportButton.Margin = new Thickness(0, 0, 8, 0);
+            basicReportButton.Background = Brush(37, 102, 181); basicReportButton.Foreground = Brushes.White; basicReportButton.Click += SaveBasicPackage;
+            basicReportButton.ToolTip = "一次导出四类汇总、构件明细、楼层/类型汇总、问题清单和说明；数量范围跟随当前筛选。";
             focusButton.Content = "定位选中构件并关闭"; focusButton.Padding = new Thickness(12, 6, 12, 6); focusButton.Margin = new Thickness(0, 0, 8, 0);
             focusButton.Click += delegate { if (PrepareFocus()) Close(); };
             Button close = new Button { Content = "关闭", Padding = new Thickness(16, 6, 16, 6), IsCancel = true }; close.Click += delegate { Close(); };
-            buttons.Children.Add(csvButton); buttons.Children.Add(focusButton); buttons.Children.Add(close); DockPanel.SetDock(buttons, Dock.Right); actions.Children.Add(buttons);
+            buttons.Children.Add(basicReportButton); buttons.Children.Add(csvButton); buttons.Children.Add(focusButton); buttons.Children.Add(close); DockPanel.SetDock(buttons, Dock.Right); actions.Children.Add(buttons);
             actions.Children.Add(new TextBlock { Text = "只读模型 · 工程设置另存 JSON", Foreground = Brush(102, 118, 135), VerticalAlignment = VerticalAlignment.Center });
             footer.Child = actions; Grid.SetRow(footer, 5); layout.Children.Add(footer);
 
@@ -224,6 +248,7 @@ namespace BrightVision.Revit
                 if (projectDirty && MessageBox.Show(this, "计量工程设置尚未保存到 JSON。是否放弃本次未保存的设置并关闭？", "BV · 未保存的工程设置", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) args.Cancel = true;
             };
             initializing = false;
+            tabs.SelectedIndex = 2;
             UpdateActions();
         }
 
@@ -278,11 +303,11 @@ namespace BrightVision.Revit
             if (ChoiceId(segmentPicker) == "__unassigned__") filteredElements = filteredElements.Where(e => String.IsNullOrEmpty(e.SegmentId)).ToList();
             List<CivilScheduleRow> rows = CivilSchedule.BuildRows(filteredElements, GroupMode);
             quantities.ItemsSource = rows.Select(r => new QuantityRow(r)).ToList();
+            basicQuantities.ItemsSource = CivilBasicQuantities.Overview(filteredElements).Select(r => new BasicQuantityRow(r)).ToList();
             CivilScheduleRow total = CivilSchedule.Summarize(filteredElements);
             summary.Text = "当前筛选：" + total.Count + " 个对象，纳入原始量 " + total.SupportedCount + " 个  ·  候选 " + LastSnapshot.CandidateCount
                 + "  ·  排除 " + LastSnapshot.Exclusions.Count + "  ·  根文档外链接 " + LastSnapshot.LinkInstanceCount;
-            totals.Text = "原生长度 " + MetricText(total.Length) + " m    原生面积 " + MetricText(total.Area) + " m²    原生体积 " + MetricText(total.Volume)
-                + " m³    （NA 不适用；* 仅汇总有效项；悬停行查看覆盖和参数来源）";
+            totals.Text = "数量按墙 / 梁 / 板 / 柱分别汇总；NA 不适用，— 无记录，* 仅含有效项。悬停行查看有效覆盖和原生参数来源。";
             problemRows = new List<ProblemRow>();
             foreach (CivilScheduleRow checkedRow in CivilSchedule.BuildRows(filteredElements, "element"))
             {
@@ -350,6 +375,34 @@ namespace BrightVision.Revit
             }
         }
 
+        internal Dictionary<string, string> BuildCurrentBasicContents()
+        {
+            if (!CheckFreshness()) throw new InvalidOperationException("数据已过期或尚未读取，请先刷新。");
+            string filters = "搜索=" + search.Text + "；类别=" + ChoiceLabel(kindPicker) + "；原生楼层=" + ChoiceLabel(levelPicker)
+                + "；计量层=" + ChoiceLabel(quantityLevelPicker) + "；施工段=" + ChoiceLabel(segmentPicker) + "；仅问题=" + (issuesOnly.IsChecked == true ? "是" : "否");
+            return CivilBasicQuantities.BuildContents(LastSnapshot, filteredElements, filters);
+        }
+
+        internal void ExportBasicPackage(string path)
+        {
+            Dictionary<string, string> contents = BuildCurrentBasicContents();
+            string destination = Path.GetFullPath(path);
+            string temporary = Path.Combine(Path.GetDirectoryName(destination), "." + Path.GetFileName(destination) + ".bright-basic-" + Guid.NewGuid().ToString("N") + ".tmp");
+            try
+            {
+                using (FileStream file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                using (ZipArchive zip = new ZipArchive(file, ZipArchiveMode.Create))
+                    foreach (KeyValuePair<string, string> item in contents)
+                        using (StreamWriter writer = new StreamWriter(zip.CreateEntry(item.Key, CompressionLevel.Optimal).Open(), new UTF8Encoding(true))) writer.Write(item.Value);
+                if (!CheckFreshness()) throw new InvalidOperationException("导出期间来源已变化，未替换原报告；请刷新后重试。");
+                if (File.Exists(destination)) File.Replace(temporary, destination, null); else File.Move(temporary, destination);
+            }
+            finally
+            {
+                try { if (File.Exists(temporary)) File.Delete(temporary); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            }
+        }
+
         internal bool PrepareFocus()
         {
             if (!CheckFreshness()) return false;
@@ -366,6 +419,7 @@ namespace BrightVision.Revit
             {
                 foreach (ProblemRow row in problems.SelectedItems) if (row.Element != null) selected.Add(row.Element);
             }
+            else if (tabs.SelectedIndex == 2) { foreach (BasicQuantityRow row in basicQuantities.SelectedItems) selected.AddRange(row.Source.Elements); }
             else foreach (QuantityRow row in quantities.SelectedItems) selected.AddRange(row.Source.Elements);
             return selected.Where(e => !String.IsNullOrEmpty(e.UniqueId)).GroupBy(e => e.UniqueId + "|" + e.ElementId, StringComparer.Ordinal).Select(g => g.First()).ToList();
         }
@@ -478,6 +532,16 @@ namespace BrightVision.Revit
             }
         }
 
+        private void SaveBasicPackage(object sender, RoutedEventArgs args)
+        {
+            if (!CheckFreshness()) return;
+            SaveFileDialog dialog = new SaveFileDialog { Title = "导出墙梁板柱基础数量报告包", Filter = "基础数量报告包 (*.zip)|*.zip", DefaultExt = ".zip", AddExtension = true,
+                OverwritePrompt = true, FileName = "BRIGHT-VISION-基础数量.zip" };
+            if (dialog.ShowDialog(this) != true) return;
+            try { ExportBasicPackage(dialog.FileName); status.Text = "基础数量报告包已保存：" + dialog.FileName + "；含汇总、明细、楼层/类型、问题清单和说明。"; status.Foreground = Brush(39, 111, 89); }
+            catch (Exception error) { if (error is OutOfMemoryException) throw; status.Text = "报告包未保存：" + error.Message; status.Foreground = Brush(164, 58, 48); }
+        }
+
         private void RequestChanged(object sender, SelectionChangedEventArgs args)
         { if (!initializing) MarkStale("读取条件已变化，请点击“刷新原始量”。"); }
         private void MarkStale(string message)
@@ -486,6 +550,7 @@ namespace BrightVision.Revit
         {
             bool valid = !refreshing && !stale && LastSnapshot != null;
             csvButton.IsEnabled = valid;
+            basicReportButton.IsEnabled = valid;
             focusButton.IsEnabled = valid && FocusCandidates().Count > 0;
             projectButton.IsEnabled = valid; loadProjectButton.IsEnabled = valid;
             saveProjectButton.IsEnabled = valid && currentProject != null;
@@ -502,6 +567,8 @@ namespace BrightVision.Revit
         { return request.Scope + "\n" + request.PhaseId + "\n" + request.DesignOptionId; }
         private static string ChoiceId(ComboBox picker)
         { CivilChoice choice = picker.SelectedItem as CivilChoice; return choice == null ? "" : choice.Id; }
+        private static string ChoiceLabel(ComboBox picker)
+        { CivilChoice choice = picker.SelectedItem as CivilChoice; return choice == null ? "" : choice.Label; }
         private static void ConfigureChoice(ComboBox picker, IList<CivilChoice> choices, string selected)
         {
             picker.DisplayMemberPath = "Label"; picker.SelectedValuePath = "Id"; picker.ItemsSource = choices;
@@ -550,6 +617,7 @@ namespace BrightVision.Revit
             public string Label { get { return Source.Label; } }
             public string ElementId { get { return Source.Elements.Count == 1 ? Source.Elements[0].ElementId : "分组"; } }
             public string KindName { get { return Source.KindName; } }
+            public string TypeText { get { return String.Join("；", Source.Elements.Select(e => (e.Family ?? "") + " / " + (e.TypeName ?? "")).Distinct().ToArray()); } }
             public string LevelName { get { return Source.LevelName; } }
             public string QuantityLevelName { get { return Source.QuantityLevelName; } }
             public string SegmentName { get { return Source.SegmentName; } }
@@ -568,6 +636,20 @@ namespace BrightVision.Revit
                         + "\nElement.LevelId 原值：" + String.Join("；", Source.Elements.Select(e => e.RawLevelId + " " + e.RawLevelName).Distinct().ToArray()) + "\n" + Source.Issues;
                 }
             }
+        }
+        private sealed class BasicQuantityRow
+        {
+            internal readonly CivilBasicQuantityRow Source;
+            internal BasicQuantityRow(CivilBasicQuantityRow source) { Source = source; }
+            public string Name { get { return Source.Name; } }
+            public string CountText { get { return Source.Summary.Count + " / " + Source.Summary.SupportedCount; } }
+            public int IssueCount { get { return Source.IssueCount; } }
+            public string LengthText { get { return MetricText(Source.Summary.Length); } }
+            public string AreaText { get { return MetricText(Source.Summary.Area); } }
+            public string VolumeText { get { return MetricText(Source.Summary.Volume); } }
+            public string StateText { get { return Source.Summary.Count > 0 && Source.Summary.SupportedCount == 0 ? "未纳入基础数量，见模型检查" : Source.Code == "column" ? "结构柱 " + Source.Elements.Count(e => e.KindCode == "structural-column") + " · 建筑柱 " + Source.Elements.Count(e => e.KindCode == "architectural-column") + "；原生体积：" + CivilBasicQuantities.State(Source.Summary.Volume)
+                : "长度：" + CivilBasicQuantities.State(Source.Summary.Length) + "；面积：" + CivilBasicQuantities.State(Source.Summary.Area) + "；体积：" + CivilBasicQuantities.State(Source.Summary.Volume); } }
+            public string Detail { get { return Coverage("长度 m", Source.Summary.Length) + "\n" + Coverage("面积 m²", Source.Summary.Area) + "\n" + Coverage("体积 m³", Source.Summary.Volume) + "\n" + Source.Summary.Issues; } }
         }
         private sealed class ProblemRow
         {

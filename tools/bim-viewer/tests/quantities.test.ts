@@ -3,6 +3,8 @@ import test from 'node:test';
 import { strToU8, zipSync } from 'fflate';
 import type { BimComponent } from '../src/model.ts';
 import { parseModelZip } from '../src/import/parse.ts';
+import { ImportMemoryBudget, MODEL_LIMITS } from '../src/import/capacity.ts';
+import { SharedJson } from '../src/import/shared-json.ts';
 import {
   buildQuantityRows, createQuantityIndex, parseQuantitySnapshot, quantityCsv, summarizeQuantities,
   type QuantitySnapshot,
@@ -29,6 +31,33 @@ function component(id: string, raw?: unknown, fields: Partial<BimComponent> = {}
     quantitySnapshot: quantity.snapshot, quantityIssue: quantity.issue, ...fields,
   };
 }
+
+test('normalized quantity cache keeps source identity, validation issues and signed zero exact', () => {
+  const shared = new SharedJson(new ImportMemoryBudget(MODEL_LIMITS));
+  const intern = (raw: unknown) => {
+    const parsed = parseQuantitySnapshot(raw).snapshot!;
+    const expected = structuredClone(parsed);
+    const actual = shared.internQuantity(parsed);
+    assert.deepEqual(structuredClone(actual), expected);
+    return actual;
+  };
+  const special = snapshot([3, 2, 0], 'source|:["文"]');
+  const first = intern(special);
+  assert.equal(intern(special), first);
+  const alternate = intern({ ...special, sourceElement: { ...special.sourceElement, linkInstanceScope: 'doc|root' } });
+  assert.notEqual(alternate, first);
+  assert.equal(alternate.metrics, first.metrics);
+  const negative = intern({ ...special, metrics: { ...special.metrics, volume: { ...special.metrics.volume, value: -0 } } });
+  assert.notEqual(first.metrics.volume, negative.metrics.volume);
+  assert.equal(negative.sourceElement, first.sourceElement);
+  const negativeNumber = intern({ ...special, metrics: { ...special.metrics, volume: { ...special.metrics.volume, value: -1 } } });
+  const badUnit = intern({ ...special, metrics: { ...special.metrics, volume: { ...special.metrics.volume, unit: 'feet' } } });
+  assert.notEqual(negativeNumber.metrics.volume, badUnit.metrics.volume);
+  for (const status of ['missing', 'unavailable', 'invalid']) {
+    const changed = intern({ ...special, metrics: { ...special.metrics, volume: { ...special.metrics.volume, status, value: null } } });
+    assert.equal(changed.metrics.volume.status, status);
+  }
+});
 
 test('snapshot validates explicit SI units, built-in parameters and zero quantities', () => {
   const parsed = parseQuantitySnapshot(snapshot());

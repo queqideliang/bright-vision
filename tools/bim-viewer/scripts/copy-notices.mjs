@@ -14,6 +14,7 @@ const packages = [
   { name: 'three', license: 'LICENSE' },
   { name: 'fflate', license: 'LICENSE' },
   { name: 'vite', license: 'LICENSE.md' },
+  { name: 'web-ifc', license: 'LICENSE.md' },
 ];
 const contents = await Promise.all(packages.map(async ({ name, license }) => {
   const packageRoot = path.join(root, 'node_modules', name);
@@ -24,6 +25,8 @@ const notice = await readFile(path.join(root, 'THIRD-PARTY-NOTICES.md'), 'utf8')
 const productLicense = await readFile(path.join(root, 'LICENSE'), 'utf8');
 const companyNotice = await readFile(path.join(root, 'NOTICE'), 'utf8');
 await mkdir(output, { recursive: true });
+await mkdir(path.join(root, 'dist', 'wasm'), { recursive: true });
+await writeFile(path.join(root, 'dist', 'wasm', 'web-ifc.wasm'), await readFile(path.join(root, 'node_modules', 'web-ifc', 'web-ifc.wasm')));
 await writeFile(path.join(output, 'THIRD-PARTY-NOTICES.md'), notice);
 await writeFile(path.join(output, 'LICENSE'), productLicense);
 await writeFile(path.join(output, 'NOTICE'), companyNotice);

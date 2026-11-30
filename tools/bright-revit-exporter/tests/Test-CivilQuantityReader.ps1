@@ -11,7 +11,7 @@ $fixture=Join-Path $output 'CivilReaderFixture.dll'
 $compiler=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $arguments=@('/nologo','/noconfig','/target:library','/platform:anycpu','/optimize+','/codepage:65001','/langversion:5','/nostdlib+',('/out:'+$fixture))
 foreach($name in @('mscorlib.dll','System.dll','System.Core.dll','System.IO.Compression.dll')){$arguments+='/reference:'+(Join-Path $framework $name)}
-foreach($name in @('Json.cs','PackageWriter.cs','QuantitySnapshot.cs','CivilQuantityModel.cs','CivilLevelResolver.cs','RevitCivilQuantityReader.cs')){$arguments+=Join-Path $module $name}
+foreach($name in @('Json.cs','PackageWriter.cs','ExportCapacityPolicy.cs','QuantitySnapshot.cs','CivilQuantityModel.cs','CivilLevelResolver.cs','RevitCivilQuantityReader.cs')){$arguments+=Join-Path $module $name}
 $arguments+=Join-Path $PSScriptRoot 'CivilReaderApiStubs.cs'
 $arguments+=Join-Path $PSScriptRoot 'CivilReaderFixture.cs'
 & $compiler @arguments

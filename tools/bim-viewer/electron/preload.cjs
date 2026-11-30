@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 contextBridge.exposeInMainWorld('desktopApp', {
   getInfo: () => ipcRenderer.invoke('bim:desktop-info'),
+  getSystemCapacity: () => ipcRenderer.invoke('bim:system-capacity'),
   setLanguage: language => ipcRenderer.invoke('bim:desktop-language', language),
   checkUpdates: () => ipcRenderer.invoke('bim:update-check'),
   chooseUpdateSource: () => ipcRenderer.invoke('bim:update-source'),
@@ -21,9 +22,16 @@ contextBridge.exposeInMainWorld('desktopApp', {
   },
 });
 contextBridge.exposeInMainWorld('localBim', {
-  openArchiveEntry: (file, choice) => ipcRenderer.invoke('bim:open-archive-entry', {
+  takeLaunchModel: () => ipcRenderer.invoke('bim:take-launch-model'),
+  onLaunchModel: callback => {
+    const listener = () => callback();
+    ipcRenderer.on('bim:launch-model-ready', listener);
+    return () => ipcRenderer.removeListener('bim:launch-model-ready', listener);
+  },
+  openArchiveEntry: (file, choice, capacity) => ipcRenderer.invoke('bim:open-archive-entry', {
     ...(typeof file.cacheId === 'string' ? { cacheId: file.cacheId } : { input: webUtils.getPathForFile(file) }),
     index: choice.index, kind: choice.kind, name: choice.name,
+    capacity,
   }),
   cancelArchiveRead: () => ipcRenderer.send('bim:cancel-archive-read'),
   onProgress: (callback) => { ipcRenderer.on('bim:archive-read-progress', (_event, progress) => callback(progress)); },

@@ -1,12 +1,17 @@
 const { app, BrowserWindow, Menu, dialog, protocol, session, ipcMain } = require('electron');
 const { readFile } = require('node:fs/promises');
-const { createReadStream, mkdirSync } = require('node:fs');
-const { Readable } = require('node:stream');
+const { mkdirSync } = require('node:fs');
 const path = require('node:path');
 const { resolveAssetPath, responseHeaders } = require('./static-assets.cjs');
 const { extractArchiveEntry } = require('./archive-extractor.cjs');
 const { setupDesktopUpdates } = require('./desktop-updates.cjs');
 const { setupRevitIntegration } = require('./revit-integration.cjs');
+const { createModelHandoff, inspectLaunchModel } = require('./local-model-open.cjs');
+const { modelRangeResponse } = require('./local-model-range.cjs');
+const { requestedRendererHeapBytes, systemCapacity, transportLimits } = require('./system-capacity.cjs');
+
+const requestedHeapBytes = requestedRendererHeapBytes();
+app.commandLine.appendSwitch('js-flags', `--max-old-space-size=${requestedHeapBytes / 1024 ** 2}`);
 
 // Keep the existing profile when the visible product name changes.
 app.setName('bright.vision');
@@ -22,6 +27,22 @@ let mainWindow = null;
 let archiveRead = null;
 const archiveModels = new Map();
 let uiLanguage = 'zh';
+let modelHandoff = null;
+let launchArguments = process.argv;
+// Chromium can reorder switches in second-instance argv. Preserve the original
+// explicit handoff as Electron's structured instance-lock data instead.
+const primaryInstance = app.requestSingleInstanceLock({ modelArguments: process.argv.slice() });
+if (!primaryInstance) app.quit();
+app.on('second-instance', (_event, argv, _workingDirectory, additionalData) => {
+  const args = Array.isArray(additionalData?.modelArguments) && additionalData.modelArguments.length < 64 && additionalData.modelArguments.every(value => typeof value === 'string' && value.length < 32768)
+    ? additionalData.modelArguments : argv;
+  if (modelHandoff) void modelHandoff.accept(args);
+  else launchArguments = args;
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    if (!process.argv.includes('--test-hidden')) { mainWindow.show(); mainWindow.focus(); }
+  }
+});
 const label = (zh, en) => uiLanguage === 'en' ? en : zh;
 
 protocol.registerSchemesAsPrivileged([
@@ -57,11 +78,11 @@ function createMenu() {
         mainWindow?.webContents.executeJavaScript("window.dispatchEvent(new Event('bim-open-updates'))").catch(() => {});
       } },
       { type: 'separator' },
-      { label: label('关于崛亮视觉 · Bright Vision', 'About Bright Vision'), click: () => {
+      { label: label('关于BRIGHT VISION', 'About BRIGHT VISION'), click: () => {
         dialog.showMessageBox(mainWindow, {
-          type: 'info', title: '崛亮视觉 · Bright Vision',
-          message: `崛亮视觉 · Bright Vision ${app.getVersion()}`,
-          detail: label('版权所有 © 2026 崛亮视觉 / Bright Vision。\n在本机独立打开最大 2 GB 的模型 ZIP。模型数据保留在本机。\n项目许可证与署名见 LICENSE、NOTICE；第三方组件见 THIRD-PARTY-NOTICES.md。', 'Copyright © 2026 崛亮视觉 / Bright Vision.\nOpen model ZIP files up to 2 GB locally. Model data stays on this device.\nSee LICENSE, NOTICE and THIRD-PARTY-NOTICES.md for license and attribution details.'),
+          type: 'info', title: 'BRIGHT VISION',
+          message: `BRIGHT VISION ${app.getVersion()}`,
+          detail: label('版权所有 © 2026 BRIGHT VISION。\n模型容量按本机资源和加载设置校验，模型数据保留在本机。\n项目许可证与署名见 LICENSE、NOTICE；第三方组件见 THIRD-PARTY-NOTICES.md。', 'Copyright © 2026 BRIGHT VISION.\nModel capacity is checked against device resources and load settings. Model data stays on this device.\nSee LICENSE, NOTICE and THIRD-PARTY-NOTICES.md for license and attribution details.'),
           buttons: [label('确定', 'OK')], noLink: true,
         });
       } },
@@ -73,7 +94,7 @@ function createWindow() {
   mainWindow = new BrowserWindow({
     icon: path.join(__dirname, 'assets/bv.ico'),
     width: 1480, height: 940, minWidth: 960, minHeight: 640,
-    show: false, backgroundColor: '#101923', title: '崛亮视觉 · Bright Vision',
+    show: false, backgroundColor: '#101923', title: 'BRIGHT VISION',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       sandbox: true,
@@ -100,27 +121,45 @@ function createWindow() {
   });
 }
 
-app.whenReady().then(async () => {
+if (primaryInstance) app.whenReady().then(async () => {
   const trusted = event => event.sender === mainWindow?.webContents && event.senderFrame?.url === VIEWER_URL;
+  ipcMain.handle('bim:system-capacity', async event => {
+    if (!trusted(event)) throw new Error('Untrusted application frame.');
+    let rendererHeapLimitBytes = null;
+    try {
+      rendererHeapLimitBytes = await event.sender.executeJavaScript('Number.isSafeInteger(performance.memory?.jsHeapSizeLimit) ? performance.memory.jsHeapSizeLimit : null');
+    } catch { /* A missing runtime metric is reported as unknown, never as the requested heap. */ }
+    return systemCapacity({ rendererHeapLimitBytes, requestedHeapBytes });
+  });
   setupRevitIntegration({ getWindow: () => mainWindow, trusted, getLanguage: () => uiLanguage });
   const updates = await setupDesktopUpdates({ getWindow: () => mainWindow, trusted, onLanguage: language => {
     uiLanguage = language;
     createMenu();
-    mainWindow?.setTitle('崛亮视觉 · Bright Vision');
+    mainWindow?.setTitle('BRIGHT VISION');
   } });
   const publish = result => {
     archiveModels.clear(); archiveModels.set(result.id, result);
     return { url: `app://viewer/models/${result.id}`, name: result.name, size: result.size, cacheId: result.id };
   };
+  modelHandoff = createModelHandoff({ publish, inspect: inspectLaunchModel,
+    notify: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('bim:launch-model-ready'); },
+    reportError: message => dialog.showMessageBox(mainWindow, { type: 'error', title: '无法打开模型', message, detail: '模型 ZIP 不会被修改。可在查看器中重新选择有效模型。' }),
+  });
+  ipcMain.handle('bim:take-launch-model', event => {
+    if (!trusted(event)) throw new Error('Untrusted application frame.');
+    return modelHandoff.take();
+  });
   ipcMain.handle('bim:open-archive-entry', async (event, request) => {
     if (!trusted(event) || archiveRead || !request || typeof request !== 'object') throw new Error('当前无法读取包内模型。');
     if (request.kind !== 'zip') throw new Error('原始 RVT 尚未支持独立读取，请选择已导出的模型 ZIP。');
+    const limits = transportLimits(request.capacity);
     const input = request.cacheId ? archiveModels.get(request.cacheId)?.path : request.input;
     if (!input) throw new Error('模型包已关闭，请重新选择文件。');
     const controller = new AbortController(); archiveRead = controller;
     try {
       event.sender.send('bim:archive-read-progress', { phase: '读取包内模型', progress: 0.03 });
       const result = await extractArchiveEntry({ input, index: request.index, kind: request.kind, name: request.name,
+        ...limits,
         root: path.join(app.getPath('userData'), 'archive-cache'),
         helperDirectory: app.isPackaged ? path.join(process.resourcesPath, 'native-helper') : path.join(app.getAppPath(), 'native', 'generated'),
         signal: controller.signal });
@@ -136,12 +175,7 @@ app.whenReady().then(async () => {
     if (url.pathname.startsWith('/models/')) {
       const model = archiveModels.get(url.pathname.slice('/models/'.length));
       if (!model) return new Response('Not found', { status: 404 });
-      const range = /^bytes=(\d+)-(\d+)$/.exec(request.headers.get('Range') || '');
-      if (!range) return new Response('Range required', { status: 416 });
-      const start = Number(range[1]); const end = Number(range[2]);
-      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start || end >= model.size || end - start + 1 > 128 * 1024 * 1024) return new Response('Invalid range', { status: 416 });
-      return new Response(Readable.toWeb(createReadStream(model.path, { start, end })), { status: 206,
-        headers: { 'Content-Type': 'application/octet-stream', 'Content-Length': String(end - start + 1), 'Content-Range': `bytes ${start}-${end}/${model.size}`, 'Accept-Ranges': 'bytes' } });
+      return modelRangeResponse(model, request);
     }
     const filePath = resolveAssetPath(root, url.pathname);
     if (!filePath) return new Response('Not found', { status: 404 });
@@ -159,6 +193,7 @@ app.whenReady().then(async () => {
   session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }, (_details, callback) => callback({ cancel: true }));
   createMenu();
   createWindow();
+  void modelHandoff.accept(launchArguments);
   void updates.check();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 }).catch((error) => {

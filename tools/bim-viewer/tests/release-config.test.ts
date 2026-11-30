@@ -14,7 +14,7 @@ test('official preview uses only the user-confirmed fixed GitHub repository', ()
 
 test('formal release requires signing and edits metadata without changing the unsigned preview policy', () => {
   assert.match(project.version, /^\d+\.\d+\.\d+$/);
-  assert.equal(project.author, '崛亮视觉');
+  assert.equal(project.author, 'BRIGHT VISION');
   assert.equal(project.build.win.signAndEditExecutable, true);
   assert.equal(project.build.win.signExecutable, false);
   assert.equal(release.win.signAndEditExecutable, true);

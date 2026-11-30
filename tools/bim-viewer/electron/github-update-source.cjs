@@ -14,7 +14,10 @@ const MAX_INSTALLER_BYTES = 2 ** 31 - 1;
 const MAX_RELEASE_LIST_BYTES = 2 * 1024 * 1024;
 const MAX_RELEASE_PAGES = 3;
 const MAX_REDIRECTS = 5;
-const PUBLISHER = '崛亮视觉';
+const PUBLISHER = 'BRIGHT VISION';
+// Keep the exact prior release identity compatible; UI branding uses PUBLISHER.
+const LEGACY_PUBLISHER_SHA256 = 'bc39c40eb12a15ae5ad61b68fc556fbb5569bbec19a5a44a9f8e95ffdec9da13';
+const acceptedPublisher = value => typeof value === 'string' && (value === PUBLISHER || createHash('sha256').update(value, 'utf8').digest('hex') === LEGACY_PUBLISHER_SHA256);
 const VERSION = /^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/;
 const STORAGE_HOSTS = new Set(['release-assets.githubusercontent.com', 'objects.githubusercontent.com', 'github-releases.githubusercontent.com']);
 
@@ -116,7 +119,7 @@ async function jsonFrom(initial, kind, apiBase, request, signal, maximum, expect
 }
 function exactKeys(value, allowed) { return value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).every(key => allowed.includes(key)); }
 function validateManifest(value, config, release) {
-  if (!exactKeys(value, ['schemaVersion', 'productId', 'publisher', 'channel', 'version', 'release', 'installer', 'components']) || value.schemaVersion !== 2 || value.productId !== PRODUCT_ID || value.publisher !== PUBLISHER || value.channel !== release.channel || value.version !== release.version)
+  if (!exactKeys(value, ['schemaVersion', 'productId', 'publisher', 'channel', 'version', 'release', 'installer', 'components']) || value.schemaVersion !== 2 || value.productId !== PRODUCT_ID || !acceptedPublisher(value.publisher) || value.channel !== release.channel || value.version !== release.version)
     fail('invalid-manifest', '更新产品、发布者、渠道或版本不匹配。');
   const expectedPage = `https://github.com/${config.owner}/${config.repository}/releases/tag/${release.tag}`;
   if (!exactKeys(value.release, ['owner', 'repository', 'tag', 'url']) || value.release.owner !== config.owner || value.release.repository !== config.repository || value.release.tag !== release.tag || value.release.url !== expectedPage) fail('invalid-manifest', '更新清单引用了其他仓库或发布。');

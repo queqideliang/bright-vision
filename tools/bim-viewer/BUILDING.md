@@ -1,6 +1,8 @@
-# Bright Vision 源码构建
+# BRIGHT VISION 源码构建
 
-Copyright © 2026 崛亮视觉 (Bright Vision)。自有公开源码采用 Apache-2.0；项目名称、公司名称与 BV 标识的商标使用权不由该许可证授予。保留 LICENSE、NOTICE 与第三方声明。
+当前本地构建使用查看器 0.7.1 / BV 1.11.3（45 份生产源码、14 个目标、66 个模块文件）。当前审核脚本和组件锁已与这组版本一致。下文的 0.7.0 / BV 1.7.0 构建步骤仅用于历史标签 checkout，不适用于当前模块。
+
+Copyright © 2026 BRIGHT VISION。自有公开源码采用 Apache-2.0；项目名称、公司名称与 BV 标识的商标使用权不由该许可证授予。保留 LICENSE、NOTICE 与第三方声明。
 
 ## Web 查看器
 

@@ -261,7 +261,7 @@ namespace BrightVision.Civil
                 Levels = (source.Levels ?? new List<CivilLevelInfo>()).Where(item => item != null).Select(item => new CivilLevelInfo { Id = item.Id, UniqueId = item.UniqueId, Name = item.Name, ElevationMetres = item.ElevationMetres }).ToList(),
                 Elements = (source.Elements ?? new List<CivilElementRecord>()).Where(item => item != null).Select(item => new CivilElementRecord {
                     ElementId = item.ElementId, UniqueId = item.UniqueId, Name = item.Name, Category = item.Category, KindCode = item.KindCode, KindName = item.KindName,
-                    Family = item.Family, TypeName = item.TypeName, LevelId = item.LevelId, LevelName = item.LevelName, RawLevelId = item.RawLevelId, RawLevelName = item.RawLevelName,
+                    Family = item.Family, TypeName = item.TypeName, TypeId = item.TypeId, TypeUniqueId = item.TypeUniqueId, LevelId = item.LevelId, LevelName = item.LevelName, RawLevelId = item.RawLevelId, RawLevelName = item.RawLevelName,
                     LevelUniqueId = item.LevelUniqueId, LevelSource = item.LevelSource, PhaseStatus = item.PhaseStatus, DesignOptionName = item.DesignOptionName,
                     ExclusionReason = item.ExclusionReason, Supported = item.Supported, Issues = new List<string>(item.Issues ?? new List<string>()),
                     Length = item.Length, Area = item.Area, Volume = item.Volume

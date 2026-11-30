@@ -10,7 +10,7 @@ const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 if (process.env.BRIGHT_BUILD_PREVIEW_EXPORTER !== '1') {
   throw new Error('Unified Revit packaging remains a preview: the civil quantity workbench requires its own host acceptance. BRIGHT_BUILD_PREVIEW_EXPORTER=1 enables explicit local preview builds only.');
 }
-const source = path.resolve(process.env.BRIGHT_REVIT_BUNDLE || path.join(project, '../bright-revit-installer/artifacts/BV-1.7.0-final/module'));
+const source = path.resolve(process.env.BRIGHT_REVIT_BUNDLE || path.join(project, '../bright-revit-installer/artifacts/BV-1.15.5-release/module'));
 // Output override allows isolated workspace verification without touching the
 // actual generated preview directory. It never changes a Revit installation.
 const target = path.resolve(process.env.BRIGHT_REVIT_OUTPUT || path.join(project, 'installer/generated/revit-plugin'));
@@ -33,8 +33,8 @@ await noRedirectedAncestors(lockPath);
 const lockInfo = await lstat(lockPath);
 if (!lockInfo.isFile() || lockInfo.isSymbolicLink() || lockInfo.nlink !== 1 || lockInfo.size > 65536) throw new Error('Invalid Revit component review lock.');
 const lock = JSON.parse(await readFile(lockPath, 'utf8'));
-const helperNames = ['bundle.json', 'Manage-BrightVisionPlugin.ps1', 'RevitHosts.ps1', 'LegacyMigration.ps1', 'BridgeMigration.ps1', 'Invoke-BrightVisionSetup.ps1', 'README.md', 'LICENSE', 'NOTICE'];
-if (lock.schemaVersion !== 1 || lock.packageId !== 'BrightVision.RevitExporter' || lock.packageVersion !== '1.7.0' || lock.sourceFileCount !== 24 || lock.variantCount !== 14 || lock.moduleFileCount !== 65 || !lock.helpers || Object.keys(lock.helpers).length !== helperNames.length || helperNames.some(name => !/^[a-f0-9]{64}$/.test(lock.helpers[name]))) throw new Error('Unexpected Revit component review lock; explicitly review the local build first.');
+const helperNames = ['bundle.json', 'Manage-BrightVisionPlugin.ps1', 'RevitHosts.ps1', 'LegacyMigration.ps1', 'BridgeMigration.ps1', 'Invoke-BrightVisionSetup.ps1', 'Collect-BrightVisionDiagnostics.ps1', 'README.md', 'LICENSE', 'NOTICE'];
+if (lock.schemaVersion !== 1 || lock.packageId !== 'BrightVision.RevitExporter' || lock.packageVersion !== '1.15.5' || lock.sourceFileCount !== 65 || lock.variantCount !== 14 || lock.moduleFileCount !== 66 || !lock.helpers || Object.keys(lock.helpers).length !== helperNames.length || helperNames.some(name => !/^[a-f0-9]{64}$/.test(lock.helpers[name]))) throw new Error('Unexpected Revit component review lock; explicitly review the local build first.');
 const helpers = new Map(helperNames.map(name => [name, lock.helpers[name]]));
 const hash = data => createHash('sha256').update(data).digest('hex');
 const snapshots = new Map();
@@ -60,7 +60,7 @@ const manifestBytes = await readFile(path.join(source, 'bundle.json')).catch(() 
 });
 if (manifestBytes.length > 1048576) throw new Error('Revit bundle manifest exceeds its size limit.');
 const manifest = JSON.parse(manifestBytes.toString('utf8'));
-if (manifest.schemaVersion !== 2 || manifest.packageId !== 'BrightVision.RevitExporter' || manifest.packageVersion !== '1.7.0' || !Array.isArray(manifest.variants) || manifest.variants.length !== 14) throw new Error('Unexpected Revit component identity or variant count.');
+if (manifest.schemaVersion !== 2 || manifest.packageId !== 'BrightVision.RevitExporter' || manifest.packageVersion !== '1.15.5' || !Array.isArray(manifest.variants) || manifest.variants.length !== 14) throw new Error('Unexpected Revit component identity or variant count.');
 const expected = new Set(helpers.keys()), variants = new Set();
 for (const [name, expectedHash] of helpers) {
   const bytes = name === 'bundle.json' ? manifestBytes : await readFile(path.join(source, name));

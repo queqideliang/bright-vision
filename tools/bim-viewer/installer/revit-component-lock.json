@@ -1,23 +1,23 @@
 {
   "schemaVersion": 1,
   "packageId": "BrightVision.RevitExporter",
-  "packageVersion": "1.7.0",
-  "sourceFileCount": 24,
+  "packageVersion": "1.15.5",
+  "sourceFileCount": 65,
   "variantCount": 14,
-  "moduleFileCount": 65,
-  "producerManifestSha256": "b71c592eff4d57d368ef09f84e928e55c7de0e80941d66eb53c6c98840fec177",
+  "moduleFileCount": 66,
+  "producerManifestSha256": "5d6eab81a3eb40cc80a2085d6e1c254cd3b953910508f400e40cfed9ac55c9e2",
   "sourceFiles": [
     {
       "name": "Json.cs",
-      "sha256": "2ffe46676d6dc974aa50f1c0140433ee2dae69ece9b618491529b20270d8cc1d"
+      "sha256": "c916c5121caa16071daef6d823aa20b34a2e74895072552e31dfa0b79f4920ba"
     },
     {
       "name": "PackageWriter.cs",
-      "sha256": "1ff8d5bbccf88f5a9267a6b9a4aac248bd4d9bb5be446bdc0f84dcf3dcae6e30"
+      "sha256": "91534691cf50c1ef10d1d81069d5a74f8e81321429d5631af2960e9024ed0ef0"
     },
     {
       "name": "ExportStatistics.cs",
-      "sha256": "c08e9682833cadc955a16594edcfc9a20d4994ff1d0a4ad642ce6d010509ce54"
+      "sha256": "1b35793d8879e9dd8708122fb26675c265f26050fca404142aa8711b765fa3af"
     },
     {
       "name": "QuantitySnapshot.cs",
@@ -25,15 +25,15 @@
     },
     {
       "name": "RevitQuantityReader.cs",
-      "sha256": "3dcb162e9780f422b286eb6fc5432515b8351401e39ed16963198ee82ca724ce"
+      "sha256": "72fecb0fe29caa8ee100e28ff10d59cd3d67082171cb1004dd8d217ec899dd1e"
     },
     {
       "name": "CivilQuantityModel.cs",
-      "sha256": "5aace88f9ccc4dd82fc8bcc1e4b333b8b5abd1dbcc7384057e69c1975f5f409e"
+      "sha256": "0bc871592facb37bd51e159d09b20bf99b575a861f553f341fd35010dd06b3a0"
     },
     {
       "name": "CivilProject.cs",
-      "sha256": "14703321103775091cf72fadf8fe0dc7a5ba6c4911c150b41643a35cb3317108"
+      "sha256": "9857ee7ee76085a436092721a99754133b10e2a6e358f8a3e4cd5b5eaeea69c8"
     },
     {
       "name": "CivilLevelResolver.cs",
@@ -41,7 +41,7 @@
     },
     {
       "name": "RevitCivilQuantityReader.cs",
-      "sha256": "4a90079aa9ea78ddc7678c4eb26846f636f99ee07dfef48b147639b2ca885ce9"
+      "sha256": "6c71f6b733c05ce5e663db65e704c5fbd8b1f4991ff0b5127ce2cfa7c25342b8"
     },
     {
       "name": "CivilProjectWindow.cs",
@@ -49,71 +49,236 @@
     },
     {
       "name": "CivilQuantityWindow.cs",
-      "sha256": "c27ba49be1c73716accb73b9998def402f1ec028392a108fce940f86955a28c0"
+      "sha256": "c58d5c0fafd0a2ce287460be5a3f2f1ed36d911a1468cd623225dc356e298f27"
     },
     {
       "name": "CivilQuantityCommand.cs",
       "sha256": "16a004558873e3759b62e56a806c444ea4ce059cdfa38a9ec2983e194dbf92aa"
     },
     {
+      "name": "CivilWallRuleTemplates.cs",
+      "sha256": "f994d7e5779f5a163152d8860368cada361530e64f51f885218a1fe2236e670a"
+    },
+    {
+      "name": "CivilWallReadControl.cs",
+      "sha256": "6142144d0a6bd34f0b4b9d2fc96f49eb59f2fa3686a5458b21465d8a0076bda1"
+    },
+    {
       "name": "CivilWallFacts.cs",
-      "sha256": "39e05a44ad40d430bd639eaa465c64f207eb2993cd4bcf583e11e70e0de5df21"
+      "sha256": "c914fbc83400f3d1125395b132138d0fbcb197148dcb62d045bdbbfdb8a8839d"
+    },
+    {
+      "name": "CivilWallBatchIntegrity.cs",
+      "sha256": "4a5b5001551999d0a0e6844d85fd120518223c063bd1eaedc33183a5bfa40b47"
     },
     {
       "name": "CivilWallCalculation.cs",
-      "sha256": "7c38703b9d900d733b9a142591042e0b9d1a689d3915f9a26f82111660ee0ce8"
+      "sha256": "5c84f653b4b079d9795790e79ed0f2058b719347fe73b7652b336743bbc30351"
+    },
+    {
+      "name": "CivilWallReport.cs",
+      "sha256": "e1154b541e3f0653387643e6e86b4111bb4731a01fb4fd325dadf5900832254f"
+    },
+    {
+      "name": "RevitWallCutoutReader.cs",
+      "sha256": "b40875753e5b4c396cb9c99081b01c37b2e5a8524526d0cd24eed5b3bafc71da"
     },
     {
       "name": "RevitCivilWallReader.cs",
-      "sha256": "103b96253ae0af6fa6e3789ff1e8caf947bdd765dc0e29d75fc247f89e5cbeb2"
+      "sha256": "6c87cd47255b21d971740d0e0fe7106e5af32f25a52ec90c904e464c46460ece"
+    },
+    {
+      "name": "CivilWallRuleWindow.cs",
+      "sha256": "af63e7f9eee3d9ec94a22cfd2ccddfa27a2c8b3fabbefc6551b5702ebaa4ca74"
     },
     {
       "name": "CivilWallWindow.cs",
-      "sha256": "3ee8bf0c832746f516a5030197383a8905b9a5d329ab8e0716e806be57943cea"
+      "sha256": "0da437ecdb30d429b237417262005f4d84fa1ed107abc95af179741f214bc35b"
     },
     {
       "name": "CivilWallCommand.cs",
-      "sha256": "613f94904fa0d717e890d7cc6066f2ea366066cc4ac85e9c28ce41a71211a0e8"
+      "sha256": "a5536356d71f393f99412821d4a766200cc717d4ae3f42eb9c1c651a79c6e4f6"
+    },
+    {
+      "name": "CivilWallJoinCore.cs",
+      "sha256": "08a6849d9798422c9a776d1c142108274a42c08fa4ac02ab88945b4977d9d379"
+    },
+    {
+      "name": "CivilWallJoinPlan.cs",
+      "sha256": "5aca28d432b50803de7549c8050f88ed01644a1c8dadff9b8a54078b1168071e"
+    },
+    {
+      "name": "CivilWallJoinPlanWindow.cs",
+      "sha256": "249a058f48342bc1b568f0c7792e8bc9ee23c2dab129bcc0ac95f743828fb84c"
+    },
+    {
+      "name": "CivilWallJoinSession.cs",
+      "sha256": "2fe27c45b1189356b3b9a2dd8b1cf6b0bb46c7ec31fc0278e3d4066b29d52b64"
+    },
+    {
+      "name": "RevitWallJoinReader.cs",
+      "sha256": "9a3e8fe5cd190973231d2e1d37d75624b33970716e2a257f47d1141732905166"
+    },
+    {
+      "name": "CivilWallJoinWindow.cs",
+      "sha256": "a6a96436cdc1fc1a92beed33609d93f516fbf13a76af1d8c4994dc9678e3585f"
+    },
+    {
+      "name": "CivilWallJoinCommand.cs",
+      "sha256": "765962fabf9a6ceaf7483759cd44b46d0b69a2de60dfdf2c1c89a7164008390a"
     },
     {
       "name": "BrandPixels.cs",
-      "sha256": "09e559a5d19d1f36ec5085a02d725b160b2a58f1eb2abe12de45488a542e15ea"
+      "sha256": "47aeb32761183b5f13d5a3e70864781eb082995ea88f0bd32b2f29be1760499c"
     },
     {
       "name": "Branding.cs",
-      "sha256": "99b6145d71fd0ded0efa4ff00500f9baafa8174a89b61f7f153835969f0b8d14"
+      "sha256": "48ae3ee0b2787eb547e9292f9c1b9b50a0d117411325937436ff46799e1f541f"
     },
     {
       "name": "ExportOptions.cs",
-      "sha256": "8048b2cb2cb3a6cd643cba91d7157839f7fc8ae63828b2bee40334d7913bd624"
+      "sha256": "23a7e6df1f05ff70004354b74d386abf942f186ae6dfbe4c16221110f0089e22"
     },
     {
       "name": "ExportOptionsDialog.cs",
-      "sha256": "da667ebe8b72933a5defd1250725e328a62751c162f0f90525cdf4dcbe655c2e"
+      "sha256": "e3c8f9a5b235d10b762e0f4c825f68c0b8dc41112569dae92f68e4ef0e0d6dd6"
     },
     {
       "name": "ExportAttachments.cs",
-      "sha256": "554d73a95b0feb238a6a7b12664925e74cb1f88d6012e286d83e412b234b2813"
+      "sha256": "acb8029ce858def8e9f2799635b65c31d284010177fb0f73a132889d0ce27dfa"
     },
     {
       "name": "SelectedViewResolver.cs",
       "sha256": "d0d350308bae43a439bd66d7460aae36cf6f64aa8f6d4334964b056bdab23cbc"
     },
     {
+      "name": "PluginUpdateCore.cs",
+      "sha256": "9f7a1e49d2ec7c9f0ed29413f37681a90d9a26ec0e5e747ad456b8b00bc49082"
+    },
+    {
+      "name": "PluginUpdateClient.cs",
+      "sha256": "af7d42f9dc2fd84ceb7a7ec2811ef8ff8442a94b947d7f0e6a6e4e3d7aa8db69"
+    },
+    {
+      "name": "PluginUpdateWindow.cs",
+      "sha256": "6301115a987b465f7b21dc181aa428238b7356b02877e7f46d4e4b690f580f08"
+    },
+    {
+      "name": "PluginHelpWindow.cs",
+      "sha256": "3af39738687347e4e8405e083363eb245f3800c85a9bf9c5740339add55f94c1"
+    },
+    {
+      "name": "PluginSupportCommands.cs",
+      "sha256": "82107828268eb52b7e49378d81ffe095b597cb826abed9dd31b2d7faf0544ffa"
+    },
+    {
+      "name": "PluginStartupDiagnostics.cs",
+      "sha256": "9c47c9f6a34f0c8d26b3acac41f2f4036f9cf271114b1297918717bb2cf34730"
+    },
+    {
       "name": "RevitApp.cs",
-      "sha256": "edd85676fd0a743e9c2898c071e40265f8d72470b5b825574f99440c9e548a12"
+      "sha256": "fbb4bf196e96d55096738cd44093426cea2c339c8b80d19c3cf8d62f9e1afea1"
+    },
+    {
+      "name": "ExportCompletionWindow.cs",
+      "sha256": "b0138350e2c6887ec46b001867b8c7b86f4000b226f17b69f8391755a319b6ca"
+    },
+    {
+      "name": "LocalViewerLauncher.cs",
+      "sha256": "c3282ba1286351f539df2adf08c65ce59d442153efd0d95f9c4824d2b1701634"
+    },
+    {
+      "name": "GeometryBatchBuffer.cs",
+      "sha256": "8a75dba76b9940be626df2b0611e31d3a2aabe161de81fe8d765587472172dfe"
+    },
+    {
+      "name": "ExportTelemetry.cs",
+      "sha256": "84b6ad1c82305d7c16c9d1b3b2a65ade5be0fe560bf9839fcb58b822b324fb61"
+    },
+    {
+      "name": "ExportProgressWindow.cs",
+      "sha256": "a37b9eaf5bbaa0208c32db979b6db5dd25c89e54e35d99ca82d8707c42bc7bc5"
+    },
+    {
+      "name": "ExportContextGuard.cs",
+      "sha256": "f289ed47d076fd4e7e32872fdf49d4319e5ec1984587b8219b142ba16501d5e0"
+    },
+    {
+      "name": "ExactVertexWeld.cs",
+      "sha256": "d02b6f0915a4a0487384a0032a3cddc97d5c6de721211504f537b464a4c12aa1"
+    },
+    {
+      "name": "ExportCapacityPolicy.cs",
+      "sha256": "c0140568c7dc724154254c0c469c1125d272238f7e7726100cf87b2eb200e931"
+    },
+    {
+      "name": "DocumentIdentity.cs",
+      "sha256": "d764c33f28c3b4ca8b8d5d7a10341c3a9a7432db05833d3d1d8c725d10ee9d20"
+    },
+    {
+      "name": "InstanceGeometryCache.cs",
+      "sha256": "779198743ff715796d07a04d42980a374736b06eb8608d54c4fbf951c551a128"
+    },
+    {
+      "name": "NativeFaceMeshOptimizer.cs",
+      "sha256": "6331a49f2e17b3f1f05f13ebefff43aab61bd00a43848fb3907d1e2c05450858"
+    },
+    {
+      "name": "NativeFaceResultCache.cs",
+      "sha256": "12901cef8ad111bca8959cfeecc2d1b91a82b0418844360b0f9860078b789f2f"
+    },
+    {
+      "name": "RevitMeshStream.cs",
+      "sha256": "f9b412f1341bd66b53d82523b14023f5d1d450175b9209e8821a74c763732741"
+    },
+    {
+      "name": "RevitInstancePlanner.cs",
+      "sha256": "7db7dfbf6ac5f25bcc00503addf963aedef0367dfcdc9e0916ba7073034b691b"
+    },
+    {
+      "name": "RevitParameterReader.cs",
+      "sha256": "2aa8858c34986751ef37bb4f02a1314fcdc8746e4f1457e8ae4d390c83c416b0"
+    },
+    {
+      "name": "RevitParameterDisplayCache.cs",
+      "sha256": "7882b8e776983c64f7293ea96bdd78d72478ccc23da8c70a2320eabadee45459"
+    },
+    {
+      "name": "UntexturedMaterialCache.cs",
+      "sha256": "a7be1e55fd1cfbf022e9299597a277b60e14d9e66f001714bda3922fffa33552"
+    },
+    {
+      "name": "MaterialCache.cs",
+      "sha256": "7fee0e7149895a36d4f21ae1b4c9ae5ac7b7b416637fff1b97ab0ac30eb1053c"
+    },
+    {
+      "name": "ParameterSharedDictionary.cs",
+      "sha256": "c42145c78be64e9c8de5e9fa0f3b710afa2401a013082a88fff581572271edb1"
+    },
+    {
+      "name": "ScvConversionRunner.cs",
+      "sha256": "72d1b880889af90e5093149394abcdcd45e66813537afba7776d2c1f2033c11d"
+    },
+    {
+      "name": "ExportForecast.cs",
+      "sha256": "d720f466991be502c2143464028c6c0f78f3eb31516eb7a42276e14088baa781"
+    },
+    {
+      "name": "RevitExportForecast.cs",
+      "sha256": "2cf379d233473d297707fac808a54f721d72d6dcabc95e324435a41f177cc51d"
     }
   ],
   "helpers": {
-    "bundle.json": "af84bdd189e121f3283bf4d205086118038e4909082f5b15ad5d0a6b1c18c8d5",
-    "Manage-BrightVisionPlugin.ps1": "4877face35d3ee1cef59cb22be5590079c656fef04d6f7527becdc35bfdc9677",
+    "bundle.json": "32de1d3d875ecd510c8514fd24330fb57f7b07f577c2d9c9c42c9dde667b4349",
+    "Manage-BrightVisionPlugin.ps1": "49b443a3860306273546301b348e0956d81acc939ec5f8e7d0fe46902454d586",
     "RevitHosts.ps1": "b50cbe85651c313e0deb9f2a3c3669261f7f7c95fa33178a3f8486baaa0d99b7",
     "LegacyMigration.ps1": "15924d45f68879413b4dedbe26daba0791561d4d53e08e2f05ddde3a956ac955",
     "BridgeMigration.ps1": "e6aa8106f9788b776eb85dba5d6f063c5d300d72e2fe2152d55d6658bcc02995",
     "Invoke-BrightVisionSetup.ps1": "087936a0e711471fa97d62562544e564a1786c8967b048ca3c0ccc1bf63d9109",
-    "README.md": "d4312678224259b6e6ef6e9257154b325048ccb73ea842b166000b9fa9971111",
+    "Collect-BrightVisionDiagnostics.ps1": "f4be77e6f12b2cbc7a4570d7ca88b6f1c29606c865903f0be7d3a47e030f46f2",
+    "README.md": "f67fb539c986d7daefd998ff2649f72741f9f1e71a1a73dab332250d00aa0daf",
     "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-    "NOTICE": "825c409809562dc01049528d26ce4ec3606775457fe8685ba34c25eaf4d07067"
+    "NOTICE": "705bccbaaa3bbea8b4eca48c56080b386e2640f73cc5a4da18c8c2efbcbd3517"
   },
   "reviewScope": "Explicitly reviewed local build; source/helper/legal/payload consistency checked. This is not an attestation for arbitrary downloaded binaries or a bit-for-bit reproducibility claim."
 }

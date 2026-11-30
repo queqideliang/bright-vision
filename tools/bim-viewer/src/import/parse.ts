@@ -1,29 +1,29 @@
 import { ModelArchive, decodeZipName, type ModelSource } from '../import/zip.ts';
 import { jsonRecords } from '../import/json-stream.ts';
 import { parseQuantitySnapshot } from '../quantities.ts';
+import { MODEL_LIMITS, validateModelLimits, formatCapacityBytes, ImportMemoryBudget, estimateJsonMemory, ResourceCapacityError } from './capacity.ts';
+import type { ModelLimits } from './capacity.ts';
+import { imageDimensions } from './image-size.ts';
+import type { ImageDimensions } from './image-size.ts';
+import { estimateRenderBudget } from './render-budget.ts';
+import { TypedPages } from './typed-pages.ts';
+import { SharedJson } from './shared-json.ts';
+import { PARAMETER_ENCODING, ParameterDictionary, parameterTable, decodeParameterRecord } from './parameter-dictionary.ts';
+import { DEFAULT_PROPERTY_CACHE_BYTES } from '../property-store.ts';
+import type { ImportTimings } from './load-timing.ts';
+import { BINARY_GEOMETRY_ENCODING, BINARY_GEOMETRY_MAX_BYTES, decodeBinaryGeometry } from './binary-geometry.ts';
+export { MODEL_LIMITS } from './capacity.ts';
+export type { ModelLimits } from './capacity.ts';
 import type {
-  BimComponent, BimGeometry, BimLevel, BimMaterial, BimModel, BimNode,
-  LoadProgress, PropertyGroups,
+  BimComponent, BimGeometry, BimLevel, BimMaterial, BimModel, BimNode, BimSource,
+  LoadProgress, PropertyGroups, IndexedPropertyRecord,
 } from '../model.ts';
 
-export interface ModelLimits {
-  compressedBytes: number;
-  uncompressedBytes: number;
-  entryBytes: number;
-  entries: number;
-  components: number;
-  records: number;
-}
-
-/** Hard ceilings are checked from the central directory before allocating ZIP output. */
-export const MODEL_LIMITS: Readonly<ModelLimits> = Object.freeze({
-  compressedBytes: 2_147_483_648,
-  uncompressedBytes: 32 * 1024 * 1024 * 1024,
-  entryBytes: 16 * 1024 * 1024 * 1024,
-  entries: 1_000_000,
-  components: 2_000_000,
-  records: 8_000_000,
-});
+const manifestLimit = 1024 * 1024;
+const metadataPaths = new Set(['metadata/systems.json', 'metadata/spaces.json', 'metadata/disciplines.json', 'metadata/grids.json', 'metadata/drawings.json']);
+const sourceTextFields = new Set(['schema', 'product', 'publisher', 'exporterVersion', 'revitVersion', 'revitBuild', 'modelName',
+  'sourceDocument', 'documentScope', 'viewUniqueId', 'viewName', 'scope', 'coordinates', 'matrixLayout', 'exportMethod', 'lengthUnit']);
+const sourceBooleanFields = new Set(['linkedModels', 'rpcGeometry', 'independentExporter', 'textureImages']);
 
 interface ZipEntry { name: string; originalName: string; originalSize: number; compressedSize: number; crc: number }
 type ObjectValue = Record<string, unknown>;
@@ -60,8 +60,8 @@ function finiteArray(value: unknown, where: string, length?: number): number[] {
   return value as number[];
 }
 
-function matrix(value: unknown, where: string): Float64Array {
-  return new Float64Array(value === undefined ? identity : finiteArray(value, where, 16));
+function matrix(value: unknown, where: string, pages: TypedPages<Float64Array>): Float64Array {
+  return pages.copy(value === undefined ? identity : finiteArray(value, where, 16));
 }
 
 function normalizedName(name: string): string { return name.replaceAll('\\', '/'); }
@@ -74,7 +74,8 @@ function safeName(name: string): void {
 
 /** Read only the ZIP directory; never extract entries onto the filesystem. ZIP64 is intentionally unsupported. */
 export function inspectModelZip(bytes: Uint8Array, limits: Readonly<ModelLimits> = MODEL_LIMITS): ZipEntry[] {
-  if (bytes.byteLength > limits.compressedBytes) fail('ZIP 超过本版本允许的压缩文件大小（2 GB）。');
+  validateModelLimits(limits);
+  if (bytes.byteLength > limits.compressedBytes) fail(`ZIP 超过当前允许的压缩文件大小（${formatCapacityBytes(limits.compressedBytes)}）。`);
   if (bytes.byteLength < 22) fail('文件不是有效的 ZIP 模型包。');
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let end = -1;
@@ -167,7 +168,7 @@ function propertyGroups(value: unknown): PropertyGroups {
 }
 
 function samePropertyValue(left: unknown, right: unknown): boolean {
-  if (left === right) return true;
+  if (Object.is(left, right)) return true;
   if (left === null || right === null || typeof left !== 'object' || typeof right !== 'object') return false;
   if (Array.isArray(left) !== Array.isArray(right)) return false;
   const a = left as Record<string, unknown>; const b = right as Record<string, unknown>;
@@ -175,32 +176,43 @@ function samePropertyValue(left: unknown, right: unknown): boolean {
   return keys.length === Object.keys(b).length && keys.every(key => own(b, key) && samePropertyValue(a[key], b[key]));
 }
 
-function geometry(value: unknown, geometryId: string): BimGeometry {
+function geometry(value: unknown, geometryId: string, memory: ImportMemoryBudget,
+  floats: TypedPages<Float32Array>, integer: TypedPages<Uint32Array>): BimGeometry {
   const raw = object(value, '几何记录');
   if (raw.type !== 'MESH') fail('模型包含当前尚不支持的非 MESH 几何。');
   const positions = finiteArray(raw.positions, '几何顶点');
   if (positions.length % 3) fail('几何顶点数量不是三的倍数。');
-  const floatPositions = new Float32Array(positions);
+  const typedBytes = ['positions', 'indices', 'normals', 'uv'].reduce((sum, field) => sum + (Array.isArray(raw[field]) ? raw[field].length * 4 : 0), 0);
+  const temporary = estimateJsonMemory(raw);
+  memory.check(typedBytes + temporary, `几何 ${geometryId}`, temporary);
+  memory.reserve(512, `几何 ${geometryId}`, 512);
+  const floatPositions = floats.copy(positions);
   if (floatPositions.some(n => !Number.isFinite(n))) fail('几何顶点超出支持的浮点范围。');
   const indices = finiteArray(raw.indices, '三角面索引');
   if (indices.length % 3) fail('三角面索引数量不是三的倍数。');
   for (const n of indices) {
     if (!Number.isSafeInteger(n) || n < 0 || n >= positions.length / 3 || n > 0xffffffff) fail('三角面索引超出顶点范围。');
   }
-  const result: BimGeometry = { id: geometryId, positions: floatPositions, indices: new Uint32Array(indices) };
+  const result: BimGeometry = { id: geometryId, positions: floatPositions, indices: integer.copy(indices) };
   for (const field of ['normals', 'uv'] as const) {
     if (raw[field] !== undefined) {
       const values = finiteArray(raw[field], `几何 ${field}`);
       if (values.length) {
         const expected = field === 'normals' ? positions.length : positions.length / 3 * 2;
         if (values.length !== expected) fail(`几何 ${field} 数量与顶点不匹配。`);
-        const typed = new Float32Array(values);
+        const typed = floats.copy(values);
         if (typed.some(n => !Number.isFinite(n))) fail(`几何 ${field} 超出支持的浮点范围。`);
         result[field] = typed;
       }
     }
   }
   return result;
+}
+
+export interface ParseModelOptions {
+  /** Worker 使用 indexed 传输；默认 eager 保持已有直接解析调用方的属性接口。 */
+  propertyMode?: 'eager' | 'indexed';
+  timings?: ImportTimings;
 }
 
 /** Parse a local model archive incrementally without inflating the entire ZIP. */
@@ -210,11 +222,29 @@ export async function parseModelZip(
   onProgress?: (progress: LoadProgress) => void,
   limits: Readonly<ModelLimits> = MODEL_LIMITS,
   selectedPrefix?: string,
+  options: ParseModelOptions = {},
 ): Promise<BimModel> {
+  validateModelLimits(limits);
+  const memory = new ImportMemoryBudget(limits);
+  const propertyCacheBytes = Math.min(DEFAULT_PROPERTY_CACHE_BYTES, Math.floor((limits.heapBytes ?? MODEL_LIMITS.heapBytes!) / 64));
+  const sharedJson = new SharedJson(memory, Math.min(16 * 1024 ** 2, Math.floor((limits.heapBytes ?? MODEL_LIMITS.heapBytes!) / 64)));
+  const pageBytes = (limits.memoryBytes ?? MODEL_LIMITS.memoryBytes!) < 256 * 1024 ** 2 ? 64 * 1024 : 4 * 1024 ** 2;
+  const floats = new TypedPages(size => new Float32Array(size), memory, pageBytes);
+  const integer = new TypedPages(size => new Uint32Array(size), memory, pageBytes);
+  const matrices = new TypedPages(size => new Float64Array(size), memory, pageBytes);
+  const parameterIndices = new TypedPages(size => new Int32Array(size), memory, pageBytes, '参数索引');
+  const timings = options.timings;
+  const readRecords = (chunks: AsyncIterable<Uint8Array>, array: boolean, where: string) => jsonRecords(chunks, array, where, {
+    timings,
+    beforeParse: characters => memory.check(characters * 16 + 128, `${where} 单条 JSON 解码估计`, characters * 16 + 128),
+  });
   const report = (phase: string, progress: number) => onProgress?.({ phase, progress });
   report('检查模型包', 0.02);
-  const archive = new ModelArchive(bytes, limits);
+  timings?.phase('archiveInspect');
+  const archive = new ModelArchive(bytes, limits, timings);
   const entries = await archive.inspect();
+  const directoryMemory = entries.reduce((sum, entry) => sum + 256 + entry.name.length * 4 + entry.nameBytes.length, 0);
+  memory.reserve(directoryMemory, 'ZIP 目录索引', directoryMemory);
   const componentEntries = entries.filter(e => /(^|\/)components\/components[^/]*\.json$/u.test(e.name));
   if (!componentEntries.length) {
     if (entries.some(e => /\.zip$/iu.test(e.name))) fail('这是包含多个模型 ZIP 的外层压缩包。请先解压外层，再选择内部的单个模型 ZIP。');
@@ -228,6 +258,7 @@ export async function parseModelZip(
   if (selectedPrefix === undefined && prefixes.size !== 1) fail('ZIP 中包含多个模型目录，请选择要打开的模型。');
   if (selectedPrefix !== undefined && !prefixes.has(selectedPrefix)) fail('选择的模型目录已失效，请重新打开文件。');
   const prefix = selectedPrefix ?? [...prefixes][0];
+  memory.preflight(entries, prefix);
   const selectedComponents = componentEntries.filter(e => e.name.startsWith(prefix) && /^components\/components[^/]*\.json$/u.test(e.name.slice(prefix.length)));
   const isNeeded = (path: string) => {
     if (!path.startsWith(prefix)) return false;
@@ -239,13 +270,32 @@ export async function parseModelZip(
   const nodes = dict<BimNode>();
   const materials = dict<BimMaterial>();
   const properties = dict<PropertyGroups>();
+  const indexedProperties = dict<IndexedPropertyRecord>();
   const textures = dict<{ bytes: Uint8Array; mimeType: string }>();
+  const imageSizes = new Map<string, ImageDimensions>();
   const components: BimComponent[] = [];
   const warnings: string[] = [];
   let units: BimModel['units'];
+  let source: BimSource | undefined;
+  const metadata = dict<Record<string, unknown>>();
   const manifest = entries.find(e => e.name === `${prefix}manifest.json`);
+  timings?.phase('manifest');
   if (manifest) {
-    for await (const [key, value] of jsonRecords(archive.chunks(manifest), false, 'manifest.json')) {
+    if (manifest.originalSize > manifestLimit) fail('manifest.json 超过 1 MiB，无法可靠保留模型来源信息。');
+    source = dict<unknown>() as BimSource;
+    const manifestKeys = new Set<string>();
+    for await (const [key, value] of readRecords(archive.chunks(manifest), false, 'manifest.json')) {
+      const retained = estimateJsonMemory(value) * 2 + key.length * 2 + 64;
+      memory.reserve(retained, '模型来源信息', retained);
+      if (manifestKeys.has(key)) fail(`manifest.json 来源字段重复：${key.slice(0, 128)}。`);
+      manifestKeys.add(key);
+      const invalid = sourceTextFields.has(key) ? typeof value !== 'string' || value.length > 4096
+        : sourceBooleanFields.has(key) ? typeof value !== 'boolean'
+        : key === 'exportOptions' ? value === null || typeof value !== 'object' || Array.isArray(value) || Object.values(value).some(v => typeof v !== 'boolean')
+        : key === 'exportContent' ? value === null || typeof value !== 'object' || Array.isArray(value) || Object.values(value).some(v => typeof v !== 'number' || !Number.isSafeInteger(v) || v < 0)
+        : key === 'quantitySnapshot' ? value === null || typeof value !== 'object' || Array.isArray(value) : false;
+      if (invalid) warnings.push(`来源字段 ${key.slice(0, 128)} 无效，未作为导出来源保留。`);
+      else source[key] = propertyValue(value);
       if (key === 'linkedModels' && value === false) warnings.push('此模型包未包含链接模型，请单独导出并核对链接模型。');
       if (key === 'textureImages' && value === false) warnings.push('此模型包保留材质颜色，未包含材质贴图。');
       if (key === 'lengthUnit' && (value === 'm' || value === 'mm' || value === 'ft')) units = { length: value, source: '模型包 manifest.json' };
@@ -254,35 +304,134 @@ export async function parseModelZip(
       }
     }
   }
+  let recordCount = 0;
+  const dictionaryEntries = entries.filter(entry => entry.name.startsWith(`${prefix}parameterDictionary/`));
+  if (source?.parameterEncoding !== undefined && source.parameterEncoding !== PARAMETER_ENCODING)
+    fail('模型使用了尚未支持的参数编码，请更新 BRIGHT VISION。');
+  if (dictionaryEntries.length && source?.parameterEncoding !== PARAMETER_ENCODING)
+    fail('共享参数字典缺少对应的参数编码声明。');
+  const parameterDictionary = source?.parameterEncoding === PARAMETER_ENCODING ? new ParameterDictionary(memory, limits.records) : undefined;
+  const retainParameterIndices = !!parameterDictionary && options.propertyMode === 'indexed';
+  if (parameterDictionary) {
+    timings?.phase('parameterDictionary');
+    // 属性记录的文件顺序不代表依赖顺序。先读全局共享表，再校验定义前向引用，
+    // 后续属性仅通过 int 索引恢复原来的显示值/raw 同名映射；旧包继续走原读取路径。
+    for (const entry of dictionaryEntries.sort((a, b) => a.name.localeCompare(b.name))) {
+      const relative = entry.name.slice(prefix.length), table = parameterTable(relative);
+      for await (const [key, value] of readRecords(archive.chunks(entry), false, relative)) {
+        if (++recordCount > limits.records) fail('模型记录数量超过本版本限制。');
+        parameterDictionary.add(table, key, value);
+      }
+    }
+    parameterDictionary.finish(source?.parameterDictionary);
+  }
+  let metadataBytes = 0;
+  const binaryEntries = entries.filter(e => e.name.startsWith(prefix) && /^geometries\/[^/]+\.bin$/u.test(e.name.slice(prefix.length)));
+  const jsonGeometryEntries = entries.filter(e => e.name.startsWith(prefix) && /^geometries\/[^/]+\.json$/u.test(e.name.slice(prefix.length)));
+  if (source?.geometryEncoding !== undefined && source.geometryEncoding !== 'json' && source.geometryEncoding !== BINARY_GEOMETRY_ENCODING)
+    fail('模型使用了尚未支持的几何编码，请更新 BRIGHT VISION。');
+  if (binaryEntries.length && source?.geometryEncoding !== BINARY_GEOMETRY_ENCODING) fail('二进制几何缺少对应的格式声明。');
+  if (source?.geometryEncoding === BINARY_GEOMETRY_ENCODING && (!binaryEntries.length || jsonGeometryEntries.length))
+    fail('二进制几何包缺少数据，或混用了不明确的 JSON 几何。');
+  const metadataLimit = Math.min(limits.metadataBytes ?? MODEL_LIMITS.metadataBytes!, MODEL_LIMITS.metadataBytes!);
+  if (!Number.isSafeInteger(metadataLimit) || metadataLimit < 0) fail('元数据总量限制无效。');
+  timings?.phase('metadata');
+  for (const entry of entries) {
+    if (!entry.name.startsWith(prefix)) continue;
+    const relative = entry.name.slice(prefix.length);
+    if (!metadataPaths.has(relative)) continue;
+    // Skip an optional sidecar before inflating it; geometry remains usable and the loss is explicit.
+    if (entry.originalSize > metadataLimit - metadataBytes) {
+      warnings.push(`附加元数据未保留（${relative}）：超过元数据总量限制。`);
+      continue;
+    }
+    metadataBytes += entry.originalSize;
+    try {
+      const document = dict<unknown>();
+      for await (const [key, value] of readRecords(archive.chunks(entry), false, relative)) {
+        const retained = estimateJsonMemory(value) * 2 + key.length * 2 + 64;
+        memory.reserve(retained, relative, retained);
+        if (own(document, key)) fail('包含重复的元数据字段。');
+        document[key] = propertyValue(value);
+      }
+      metadata[relative] = document;
+    } catch (error) {
+      if (error instanceof ResourceCapacityError) throw error;
+      // The optional metadata is all-or-nothing: never retain a misleading partial document.
+      warnings.push(`附加元数据未保留（${relative}）：${error instanceof Error ? error.message : '读取失败。'}`);
+    }
+  }
   const missing = new Map<string, number>();
   const countMissing = (kind: string) => missing.set(kind, (missing.get(kind) ?? 0) + 1);
   const jsonFiles = entries.filter(e => isNeeded(e.name) && e.name.endsWith('.json')
     && e.name !== `${prefix}LevelInfo.json` && !componentEntries.includes(e)).sort((a, b) => a.name.localeCompare(b.name));
   let processed = 0;
-  let recordCount = 0;
+  timings?.phase('binaryGeometry');
+  for (const entry of binaryEntries.sort((a, b) => a.name.localeCompare(b.name))) {
+    if (entry.originalSize > BINARY_GEOMETRY_MAX_BYTES) fail('单块二进制几何超过 64 MiB，请使用兼容的导出插件。');
+    // A full bounded chunk lets CRC validation finish before any model data is accepted.
+    const release = memory.temporary(entry.originalSize * 2, '二进制几何解码缓冲');
+    try {
+      const data = new Uint8Array(entry.originalSize); let offset = 0;
+      for await (const chunk of archive.chunks(entry)) { data.set(chunk, offset); offset += chunk.length; }
+      for (const raw of decodeBinaryGeometry(data)) {
+        if (++recordCount > limits.records) fail('模型记录数量超过本版本限制。');
+        id(raw.id, '几何记录');
+        if (own(geometries, raw.id)) fail('几何标识重复，无法可靠关联构件。');
+        for (const index of raw.indices) if (index >= raw.positions.length / 3) fail('三角面索引超出顶点范围。');
+        memory.reserve(512 + raw.id.length * 2, '二进制几何索引', 512 + raw.id.length * 2);
+        const result: BimGeometry = { id: raw.id, positions: floats.copy(raw.positions), indices: integer.copy(raw.indices) };
+        if (raw.normals.length) result.normals = floats.copy(raw.normals);
+        if (raw.uv.length) result.uv = floats.copy(raw.uv);
+        for (const values of [result.positions, result.normals, result.uv])
+          if (values?.some(n => !Number.isFinite(n))) fail('二进制几何包含非有限数字或超出支持的浮点范围。');
+        geometries[raw.id] = result;
+      }
+    } finally { release(); }
+    report('分段读取二进制几何', 0.08 + 0.62 * (++processed / Math.max(1, jsonFiles.length + binaryEntries.length)));
+  }
   for (const entry of jsonFiles) {
     const relative = entry.name.slice(prefix.length);
     const group = relative.split('/')[0];
-    for await (const [key, value] of jsonRecords(archive.chunks(entry), false, relative)) {
+    timings?.phase(group);
+    for await (const [key, value] of readRecords(archive.chunks(entry), false, relative)) {
       if (++recordCount > limits.records) fail('模型记录数量超过本版本限制。');
       id(key, `${group} 记录`);
       if (group === 'geometries') {
         if (own(geometries, key)) fail('几何标识重复，无法可靠关联构件。');
-        geometries[key] = geometry(value, key);
+        geometries[key] = geometry(value, key, memory, floats, integer);
       } else if (group === 'nodes') {
         if (own(nodes, key)) fail('节点标识重复，无法可靠关联构件。');
         const raw = object(value, '节点记录');
-        nodes[key] = { id: key, geometryId: id(raw.geometry, '节点几何'), materialId: id(raw.material, '节点材质'), matrix: matrix(raw.matrix, '节点矩阵') };
+        const node: BimNode = { id: key, geometryId: id(raw.geometry, '节点几何'), materialId: id(raw.material, '节点材质'), matrix: matrix(raw.matrix, '节点矩阵', matrices) };
+        const retained = estimateJsonMemory({ id: node.id, geometryId: node.geometryId, materialId: node.materialId }) * 2 + 256;
+        memory.reserve(retained, '节点索引', retained);
+        nodes[key] = node;
       } else if (group === 'properties') {
-        const groups = propertyGroups(value);
-        if (own(properties, key)) {
-          if (!samePropertyValue(properties[key], groups)) fail(`属性标识 ${key} 在不同分块中的数据冲突，无法可靠关联构件。`);
-        } else properties[key] = groups;
+        if (retainParameterIndices) {
+          const record = parameterDictionary!.validate(value);
+          if (own(indexedProperties, key)) {
+            // 少见的跨分块重复 ID 仍按实际值比较：不同但等价的表索引不应被误判为冲突。
+            if (!samePropertyValue(decodeParameterRecord(parameterDictionary!.data, indexedProperties[key]),
+              decodeParameterRecord(parameterDictionary!.data, record))) fail(`属性标识 ${key} 在不同分块中的数据冲突，无法可靠关联构件。`);
+          } else {
+            memory.reserve(160 + key.length * 2, '构件属性索引', 160 + key.length * 2);
+            indexedProperties[key] = { rows: parameterIndices.copy(record.rows),
+              ...(record.source ? { source: parameterIndices.copy(record.source) } : {}) };
+          }
+        } else {
+          const groups = sharedJson.intern(parameterDictionary ? parameterDictionary.decode(value) : propertyGroups(value));
+          if (own(properties, key)) {
+            if (!samePropertyValue(properties[key], groups)) fail(`属性标识 ${key} 在不同分块中的数据冲突，无法可靠关联构件。`);
+          } else { sharedJson.reserve(groups, '构件属性'); properties[key] = groups; }
+        }
       } else if (group === 'materials') {
+        const retained = estimateJsonMemory(value) * 2;
+        memory.reserve(retained, '材质属性', retained);
         materials[key] = { id: key, raw: propertyValue(object(value, '材质记录')) as ObjectValue };
       }
     }
-    report('分段读取几何和属性', 0.08 + 0.62 * (++processed / Math.max(1, jsonFiles.length)));
+    report('分段读取几何和属性', 0.08 + 0.62 * (++processed / Math.max(1, jsonFiles.length + binaryEntries.length)));
   }
   for (const [nodeId, node] of Object.entries(nodes)) {
     if (!own(geometries, node.geometryId)) {
@@ -291,14 +440,22 @@ export async function parseModelZip(
     } else if (!own(materials, node.materialId)) countMissing('节点引用的材质（使用默认材质）');
   }
   const componentById = new Map<string, BimComponent>();
+  const emptyIndexedGroups: PropertyGroups = Object.freeze(dict<Record<string, unknown>>());
+  const resolvePropertyRef = (reference: unknown, kind: string): string | null => {
+    if (reference === undefined || reference === null || reference === '') return null;
+    const key = id(reference, kind);
+    if (!own(indexedProperties, key)) { countMissing(kind); return null; }
+    return key;
+  };
   const resolveProperties = (reference: unknown, kind: string): PropertyGroups => {
     if (reference === undefined || reference === null || reference === '') return dict<Record<string, unknown>>();
     const key = id(reference, kind);
     if (!own(properties, key)) { countMissing(kind); return dict<Record<string, unknown>>(); }
     return properties[key];
   };
+  timings?.phase('components');
   for (const entry of selectedComponents) {
-   for await (const [, value] of jsonRecords(archive.chunks(entry), true, entry.name)) {
+   for await (const [, value] of readRecords(archive.chunks(entry), true, entry.name)) {
     if (components.length >= limits.components) fail('模型构件数量超过本版本限制。');
     const raw = object(value, '构件记录');
     const componentId = id(raw.Id, '构件');
@@ -307,22 +464,30 @@ export async function parseModelZip(
     const nodeIds: string[] = [];
     for (const value of raw.Nodes) {
       const nodeId = id(value, '构件节点');
-      if (own(nodes, nodeId)) nodeIds.push(nodeId); else countMissing('构件引用的节点');
+      if (own(nodes, nodeId)) {
+        nodeIds.push(nodeId);
+      } else countMissing('构件引用的节点');
     }
     const component: BimComponent = {
       id: componentId, name: text(raw.name, componentId), category: text(raw.type, text(raw.BuildInCategory, '未分类')),
       categoryCode: text(raw.BuildInCategory), family: text(raw.familyName), type: text(raw.familySymbol),
-      matrix: matrix(raw.matrix, '构件矩阵'), nodeIds,
-      properties: resolveProperties(raw.Property, '实例属性'),
-      typeProperties: resolveProperties(raw.SymbolProperty, '类型属性'),
-      familyProperties: resolveProperties(raw.FamilyProperty, '族属性'),
+      matrix: matrix(raw.matrix, '构件矩阵', matrices), nodeIds,
+      properties: retainParameterIndices ? emptyIndexedGroups : resolveProperties(raw.Property, '实例属性'),
+      typeProperties: retainParameterIndices ? emptyIndexedGroups : resolveProperties(raw.SymbolProperty, '类型属性'),
+      familyProperties: retainParameterIndices ? emptyIndexedGroups : resolveProperties(raw.FamilyProperty, '族属性'),
       levelNames: [],
     };
+    if (retainParameterIndices) component.propertyRefs = [resolvePropertyRef(raw.Property, '实例属性'),
+      resolvePropertyRef(raw.SymbolProperty, '类型属性'), resolvePropertyRef(raw.FamilyProperty, '族属性')];
     const quantity = parseQuantitySnapshot(raw.QuantitySnapshot);
-    if (quantity.snapshot) component.quantitySnapshot = quantity.snapshot;
+    if (quantity.snapshot) component.quantitySnapshot = sharedJson.internQuantity(quantity.snapshot);
     if (quantity.issue) component.quantityIssue = quantity.issue;
     if (raw.minBoundary !== undefined) component.min = finiteArray(raw.minBoundary, '构件包围盒下界', 3);
     if (raw.maxBoundary !== undefined) component.max = finiteArray(raw.maxBoundary, '构件包围盒上界', 3);
+    // Property groups were charged once in their own table. Count the normalized
+    // component, not discarded exporter fields or another copy of referenced properties.
+    const { properties: _properties, typeProperties: _types, familyProperties: _family, matrix: _matrix, ...owned } = component;
+    sharedJson.reserve(owned, '构件与检索索引', 384);
     components.push(component);
     componentById.set(componentId, component);
    }
@@ -330,9 +495,12 @@ export async function parseModelZip(
   report('读取楼层和纹理', 0.82);
   if (!components.length || !Object.keys(geometries).length || !Object.keys(nodes).length) fail('模型包没有可显示的构件几何。');
   const levels: BimLevel[] = [];
+  timings?.phase('levels');
   const levelFile = entries.find(e => e.name === `${prefix}LevelInfo.json`);
   if (levelFile) {
-    for await (const [levelName, value] of jsonRecords(archive.chunks(levelFile), false, 'LevelInfo.json')) {
+    for await (const [levelName, value] of readRecords(archive.chunks(levelFile), false, 'LevelInfo.json')) {
+      const retained = estimateJsonMemory(value) * 2;
+      memory.reserve(retained, '楼层索引', retained);
       const raw = object(value, '楼层记录');
       const attribute = raw.attribute === undefined ? dict<unknown>() : object(raw.attribute, '楼层属性');
       const level: BimLevel = { name: levelName, componentIds: [] };
@@ -351,15 +519,31 @@ export async function parseModelZip(
       levels.push(level);
     }
   } else warnings.push('模型包没有 LevelInfo.json，暂不提供楼层分类。');
+  timings?.phase('textures');
   for (const entry of entries) {
     const relative = entry.name.slice(prefix.length);
     if (isNeeded(entry.name) && relative.startsWith('texture/')) {
       if (entry.originalSize > 256 * 1024 * 1024) fail('单张纹理超过 256 MiB，请降低纹理分辨率。');
+      memory.reserve(entry.originalSize * 2, '纹理文件数据');
       const data = new Uint8Array(entry.originalSize); let offset = 0;
       for await (const chunk of archive.chunks(entry)) { data.set(chunk, offset); offset += chunk.length; }
       const extension = relative.split('.').pop()!.toLowerCase();
-      textures[relative.slice('texture/'.length)] = { bytes: data, mimeType: extension === 'png' ? 'image/png' : extension === 'webp' ? 'image/webp' : 'image/jpeg' };
+      const name = relative.slice('texture/'.length);
+      try { imageSizes.set(name, imageDimensions(data)); }
+      catch (error) { fail(`纹理 ${name}：${error instanceof Error ? error.message : '图片尺寸读取失败。'}`); }
+      textures[name] = { bytes: data, mimeType: extension === 'png' ? 'image/png' : extension === 'webp' ? 'image/webp' : 'image/jpeg' };
     }
+  }
+  report('估计场景和图片内存', 0.95);
+  timings?.phase('modelAssembly');
+  if (retainParameterIndices) memory.reserve(propertyCacheBytes, '按需属性缓存预算', propertyCacheBytes);
+  const renderBudget = estimateRenderBudget({ components, nodes, geometries, materials, textures }, memory);
+  for (const [name, copies] of renderBudget.textureCopies) {
+    const dimensions = imageSizes.get(name)!;
+    // Raw file retention is counted above. Include decoded RGBA, upload/mipmap and
+    // transient pixel copies per actual TextureLoader cache key, before any decoder runs.
+    memory.reserve((dimensions.pixels * 16 + textures[name]!.bytes.byteLength * 2) * copies,
+      `纹理 ${name}（${dimensions.width}×${dimensions.height}，${copies} 份解码）`);
   }
   for (const [kind, count] of missing) warnings.push(`${kind}：${count.toLocaleString('zh-CN')} 处未解析。相关信息可能不完整。`);
   const noGeometry = components.filter(c => !c.nodeIds.length).length;
@@ -367,8 +551,13 @@ export async function parseModelZip(
   let triangles = 0;
   for (const g of Object.values(geometries)) triangles += g.indices.length / 3;
   report('模型解析完成', 1);
+  timings?.finish();
   return {
-    name: name.slice(0, 1024), units, components, geometries, nodes, materials, textures, levels, warnings,
+    name: name.slice(0, 1024), units, source, metadata: Object.keys(metadata).length ? metadata : undefined,
+    parameterDictionary: parameterDictionary?.data,
+    ...(retainParameterIndices ? { indexedProperties: { records: indexedProperties, maximumCacheBytes: propertyCacheBytes } } : {}),
+    components, geometries, nodes, materials, textures, levels, warnings,
+    resourceEstimates: { renderCpuBytes: renderBudget.bytes, renderGpuBytes: renderBudget.gpuBytes, renderObjectBytes: renderBudget.objectBytes },
     stats: { components: components.length, geometries: Object.keys(geometries).length, triangles, nodes: Object.keys(nodes).length },
   };
 }

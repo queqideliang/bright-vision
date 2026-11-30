@@ -7,6 +7,13 @@ using System.Text;
 
 namespace BrightVision.Export
 {
+    // 参数索引记录直接写入 JSON，不再为每个构件构造多层 Dictionary 对象。
+    // 仅供本程序集受控的数据类型使用；实现仍须通过 Json.Write 校验数值和转义文本。
+    internal interface IJsonWritable
+    {
+        void WriteJson(TextWriter writer, int depth);
+    }
+
     internal static class Json
     {
         internal static string Encode(object value)
@@ -20,6 +27,8 @@ namespace BrightVision.Export
         {
             if (depth > 40) throw new InvalidDataException("JSON nesting limit exceeded.");
             if (value == null) { writer.Write("null"); return; }
+            IJsonWritable writable = value as IJsonWritable;
+            if (writable != null) { writable.WriteJson(writer, depth); return; }
             string text = value as string;
             if (text != null) { String(writer, text); return; }
             if (value is bool) { writer.Write((bool)value ? "true" : "false"); return; }

@@ -31,7 +31,7 @@ function archive(files: Fixture, prefix = ''): Uint8Array {
 
 test('global chunk references, matrices, property groups and exact linked IDs are preserved', async () => {
   const data = fixture();
-  data['texture/tile.png'] = new Uint8Array([137, 80, 78, 71]);
+  data['texture/tile.png'] = new Uint8Array(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aZV8AAAAASUVORK5CYII=', 'base64'));
   const progress: number[] = [];
   const model = await parseModelZip(archive(data), 'fixture.zip', p => progress.push(p.progress));
   assert.deepEqual(model.stats, { components: 1, nodes: 1, geometries: 1, triangles: 1 });

@@ -17,7 +17,7 @@ namespace BrightVision.Revit
         private readonly PackageWriter writer;
         private readonly ExportOptions options;
         private readonly Func<bool> cancelled;
-        private readonly Dictionary<Document, DocumentIndex> documents = new Dictionary<Document, DocumentIndex>();
+        private readonly Dictionary<Document, DocumentIndex> documents = new Dictionary<Document, DocumentIndex>(DocumentRuntimeIdentityComparer<Document>.Instance);
         private readonly HashSet<string> placements = new HashSet<string>(StringComparer.Ordinal);
         private readonly Dictionary<string, Dictionary<string, object>> systems = new Dictionary<string, Dictionary<string, object>>(StringComparer.Ordinal);
         private readonly Dictionary<string, Dictionary<string, object>> spaces = new Dictionary<string, Dictionary<string, object>>(StringComparer.Ordinal);
@@ -116,10 +116,12 @@ namespace BrightVision.Revit
             if (!list.Contains(system)) list.Add(system);
         }
 
-        internal void RecordElement(Element element, string component, string scope, string placement)
+        internal void RecordElement(Document ownerDocument, Element element, string component, string scope, string placement)
         {
             if (element is ImportInstance) cadCount++;
-            DocumentIndex index = documents[element.Document];
+            // Use the context document captured at OnElementBegin. Equality
+            // follows the Revit opened-document contract, never pathname.
+            DocumentIndex index = documents[ownerDocument];
             if (options.IncludeSystemTree)
             {
                 List<string> memberOf;
@@ -193,7 +195,11 @@ namespace BrightVision.Revit
         private static void AddReference(Dictionary<string, object> group, string component)
         { ((List<object>)group["elements"]).Add(PackageWriter.Fields("id", component)); }
 
-        internal void ApplyTexture(Document document, MaterialNode node, Dictionary<string, object> material)
+        // 旧方法直接改写每次回调新建的材质字典。现在先返回已经解析的包内路径，
+        // 由 ExportContext 用完整外观值查询最终材质缓存；命中时无需创建字典或 JSON。
+        // 普通材质继续以当前打开的 Document + MaterialId 缓存绑定；覆盖外观不复用
+        // 该身份缓存，因为同一个 MaterialId 在不同回调中可以带不同覆盖贴图。
+        internal string ResolveTextureMap(Document document, MaterialNode node)
         {
             CheckCancel();
             DocumentIndex index = documents[document];
@@ -204,8 +210,7 @@ namespace BrightVision.Revit
                 string existing;
                 if (index.TextureBindings.TryGetValue(cacheKey, out existing))
                 {
-                    if (existing != null) material["map"] = existing;
-                    return;
+                    return existing;
                 }
                 index.TextureBindings.Add(cacheKey, null);
             }
@@ -218,13 +223,13 @@ namespace BrightVision.Revit
                 // are read; no external code/assembly is loaded.
                 MethodInfo getter = node.GetType().GetMethod(node.HasOverriddenAppearance ? "GetAppearanceOverride" : "GetAppearance", Type.EmptyTypes);
                 if (getter != null) appearance = getter.Invoke(node, null);
-                if (appearance == null) return;
+                if (appearance == null) return null;
                 object bitmap = FindDiffuseBitmap(appearance);
-                if (bitmap == null) return;
+                if (bitmap == null) return null;
                 string rawPath = ReadString(bitmap, "Value");
-                if (String.IsNullOrWhiteSpace(rawPath)) return;
+                if (String.IsNullOrWhiteSpace(rawPath)) return null;
                 string source = ResolveTexture(document, rawPath);
-                if (source == null) { Warn("部分材质颜色贴图未找到本地 PNG/JPEG/WebP 文件；保留材质颜色"); return; }
+                if (source == null) { Warn("部分材质颜色贴图未找到本地 PNG/JPEG/WebP 文件；保留材质颜色"); return null; }
                 string relative;
                 if (!textureFiles.TryGetValue(source, out relative))
                 {
@@ -234,8 +239,8 @@ namespace BrightVision.Revit
                     writingAsset = false;
                     textureFiles.Add(source, relative);
                 }
-                material["map"] = relative;
                 if (cacheKey != null) index.TextureBindings[cacheKey] = relative;
+                return relative;
             }
             catch (Exception error)
             {
@@ -243,6 +248,7 @@ namespace BrightVision.Revit
                 // Missing/unsupported appearance assets are an explicit partial
                 // result. They never turn a requested bitmap into a fake file.
                 Warn("部分材质外观无法读取；对应构件保留颜色，贴图数量以实际写入为准");
+                return null;
             }
             finally
             {
@@ -399,9 +405,10 @@ namespace BrightVision.Revit
 
         internal Dictionary<string, object> OptionManifest()
         {
-            return PackageWriter.Fields("geometry", true, "properties", true, "textures", options.IncludeTextures,
+            return PackageWriter.Fields("geometry", true, "properties", true, "quantitySnapshot", options.FullEngineeringProperties, "textures", options.IncludeTextures,
                 "systems", options.IncludeSystemTree, "spaces", options.IncludeSpaceTree, "disciplines", options.IncludeDisciplineTree,
-                "visibleCadGeometry", options.IncludeCadLinks, "gridCurves", options.IncludeGrids, "selected2DDwg", options.Include2DViews);
+                "visibleCadGeometry", options.IncludeCadLinks, "gridCurves", options.IncludeGrids, "selected2DDwg", options.Include2DViews,
+                "optimizeMeshes", options.OptimizeMeshes, "reuseInstances", options.ReuseInstances, "binaryGeometry", options.BinaryGeometry);
         }
 
         internal Dictionary<string, object> CountManifest()
