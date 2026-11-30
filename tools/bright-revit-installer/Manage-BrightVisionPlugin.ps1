@@ -1,4 +1,4 @@
-﻿#requires -Version 5.1
+#requires -Version 5.1
 <#
 Installs the source-built Bright.Vision exporter for the current Windows user.
 Runtime selection is based on the installed Revit configuration, not year alone.
@@ -12,7 +12,8 @@ param(
     [string]$AddinsRoot,
     [string]$MachineAddinsRoot,
     [bool]$ReplaceLegacy = $true,
-    [hashtable]$RuntimeOverrides = @{}
+    [hashtable]$RuntimeOverrides = @{},
+    [switch]$IgnoreRunningRevit
 )
 
 Set-StrictMode -Version Latest
@@ -316,7 +317,70 @@ foreach ($year in $RevitVersions) {
     if ($Action -ne 'Uninstall') { $selectedVariants[$year] = Get-Variant $year $bundle $hosts }
     $seenYears[$year] = $true
 }
-if ($Action -in @('Install', 'Uninstall') -and @(Get-Process -Name Revit -ErrorAction SilentlyContinue).Count -gt 0) { throw 'Close all Revit processes before installing or uninstalling the exporter.' }
+function Get-BlockingRevitProcesses([object[]]$DetectedHosts) {
+    $candidates = @(Get-Process -Name Revit -ErrorAction SilentlyContinue)
+    if (!$candidates.Count) { return @() }
+    $currentSession = $null
+    try { $currentSession = [Diagnostics.Process]::GetCurrentProcess().SessionId } catch { }
+    $knownRoots = @()
+    foreach ($entry in @($DetectedHosts)) {
+        if ($entry -and $entry.PSObject.Properties['Root'] -and $entry.Root) {
+            $knownRoots += ([IO.Path]::GetFullPath([string]$entry.Root).TrimEnd('\') + '\')
+        }
+    }
+    $blocking = @()
+    foreach ($proc in $candidates) {
+        $hasPid = $proc.PSObject.Properties['Id'] -and ($null -ne $proc.Id)
+        $hasSession = $proc.PSObject.Properties['SessionId'] -and ($null -ne $proc.SessionId)
+        # Only current-user AppData is modified; Revit in another Windows session does not lock it.
+        if ($hasSession -and $null -ne $currentSession -and [int]$proc.SessionId -ne [int]$currentSession) {
+            Write-Warning ("Ignored Revit process in another Windows session: PID=$($proc.Id) Session=$($proc.SessionId)")
+            continue
+        }
+        $procPath = $null; $company = $null; $windowTitle = $null
+        try { if ($proc.PSObject.Properties['Path']) { $procPath = [string]$proc.Path } } catch { }
+        if ([string]::IsNullOrWhiteSpace($procPath)) {
+            try { if ($proc.PSObject.Properties['MainModule'] -and $proc.MainModule) { $procPath = [string]$proc.MainModule.FileName } } catch { }
+        }
+        try { if ($proc.PSObject.Properties['MainWindowTitle']) { $windowTitle = [string]$proc.MainWindowTitle } } catch { }
+        if (![string]::IsNullOrWhiteSpace($procPath) -and (Test-Path -LiteralPath $procPath -PathType Leaf)) {
+            try { $company = [string](Get-Item -LiteralPath $procPath).VersionInfo.CompanyName } catch { }
+            $fullPath = [IO.Path]::GetFullPath($procPath)
+            $inKnownRoot = $false
+            foreach ($root in $knownRoots) {
+                if ($fullPath.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) { $inKnownRoot = $true; break }
+            }
+            $looksAutodesk = $inKnownRoot -or ($company -match 'Autodesk') -or ($fullPath -match '(?i)\\Autodesk\\')
+            # Exclude clearly unrelated third-party executables that merely share the name Revit.exe.
+            if (!$looksAutodesk -and ![string]::IsNullOrWhiteSpace($company)) {
+                Write-Warning ("Ignored non-Autodesk process named Revit: PID=$(if($hasPid){$proc.Id}else{'?'}) Company=$company Path=$fullPath")
+                continue
+            }
+        }
+        if ($hasPid) {
+            $winNote = if ([string]::IsNullOrWhiteSpace($windowTitle)) { 'background' } else { "window:$windowTitle" }
+            $pathNote = if ([string]::IsNullOrWhiteSpace($procPath)) { 'path-unavailable' } else { $procPath }
+            $blocking += "PID=$($proc.Id) ($winNote) [$pathNote]"
+        }
+        else {
+            $blocking += 'Revit'
+        }
+    }
+    return @($blocking)
+}
+
+if ($Action -in @('Install', 'Uninstall')) {
+    $blockingRevit = @(Get-BlockingRevitProcesses $hosts)
+    if ($blockingRevit.Count -gt 0) {
+        $summary = ($blockingRevit -join '; ')
+        if ($IgnoreRunningRevit) {
+            Write-Warning ("Proceeding with -IgnoreRunningRevit while Revit process was observed: $summary")
+        }
+        else {
+            throw "Close all Revit processes before installing or uninstalling the exporter. Detected: $summary"
+        }
+    }
+}
 
 # Preflight every selected version before any mutation.
 $plans = @()

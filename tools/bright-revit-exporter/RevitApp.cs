@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Diagnostics;
@@ -15,8 +15,8 @@ using BrightVision.Export;
 [assembly: AssemblyProduct("BRIGHT VISION")]
 [assembly: AssemblyCompany("BRIGHT VISION")]
 [assembly: AssemblyCopyright("Copyright 2026 BRIGHT VISION")]
-[assembly: AssemblyVersion("1.15.5.0")]
-[assembly: AssemblyFileVersion("1.15.5.0")]
+[assembly: AssemblyVersion("1.15.6.0")]
+[assembly: AssemblyFileVersion("1.15.6.0")]
 #if BRIGHT_NET10
 [assembly: TargetFramework(".NETCoreApp,Version=v10.0")]
 #elif BRIGHT_NET8
@@ -174,7 +174,7 @@ namespace BrightVision.Revit
     {
         public Result Execute(ExternalCommandData data, ref string message, ElementSet elements)
         {
-            TaskDialog.Show("BRIGHT VISION", "BV 1.15.5 社区版开发预览\nCopyright 2026 BRIGHT VISION\n\n自有社区源码采用 Apache License 2.0；保留版权、NOTICE 及第三方许可。品牌不代表分支版本获得官方背书。\n\n包含模型导出、原生量核对、工程归属设置和部分普通墙的面积／体积试算、分组与台账。功能介绍和检查更新可直接从 BV 页签打开；尚不是完整地区清单／定额算量产品。\n\n已安装许可文件：" + Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location));
+            TaskDialog.Show("BRIGHT VISION", "BV 1.15.6 社区版开发预览\nCopyright 2026 BRIGHT VISION\n\n自有社区源码采用 Apache License 2.0；保留版权、NOTICE 及第三方许可。品牌不代表分支版本获得官方背书。\n\n包含模型导出、原生量核对、工程归属设置和部分普通墙的面积／体积试算、分组与台账。功能介绍和检查更新可直接从 BV 页签打开；尚不是完整地区清单／定额算量产品。\n\n已安装许可文件：" + Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location));
             return Result.Succeeded;
         }
     }
@@ -541,7 +541,7 @@ namespace BrightVision.Revit
         {
             Dictionary<string, object> performance = PerformanceFields();
             if (telemetry != null) telemetry.SetPerformanceTimings(performance);
-            var manifest = PackageWriter.Fields("schema", "Bright.Vision.Model/1", "product", "BRIGHT VISION", "publisher", "BRIGHT VISION", "exporterVersion", "1.15.5",
+            var manifest = PackageWriter.Fields("schema", "Bright.Vision.Model/1", "product", "BRIGHT VISION", "publisher", "BRIGHT VISION", "exporterVersion", "1.15.6",
                 "revitVersion", root.Application.VersionNumber, "revitBuild", root.Application.VersionBuild,
                 "modelName", options.ModelName, "sourceDocument", root.Title, "documentScope", DocumentScope(root), "viewUniqueId", view.UniqueId,
                 "documentIdentity", documentIdentities.ToManifest(),

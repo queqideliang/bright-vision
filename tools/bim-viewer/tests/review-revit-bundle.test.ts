@@ -30,9 +30,9 @@ async function fixture(t: TestContext) {
     const files = [dll, await put(relative + 'Bright.Vision.addin', addin), await put(relative + 'Bright.Vision.LICENSE', legal.LICENSE), await put(relative + 'Bright.Vision.NOTICE', legal.NOTICE)];
     variants.push({ id, year: String(year), runtime, files }); producerVariants.push({ id, buildStatus: 'built', files: [dll] });
   }
-  await put('bundle.json', Buffer.from(JSON.stringify({ schemaVersion: 2, packageId: 'BrightVision.RevitExporter', packageVersion: '1.15.5', variants })));
+  await put('bundle.json', Buffer.from(JSON.stringify({ schemaVersion: 2, packageId: 'BrightVision.RevitExporter', packageVersion: '1.15.6', variants })));
   const buildManifestPath = path.join(root, 'exporter-build-manifest.json');
-  await writeFile(buildManifestPath, JSON.stringify({ packageId: 'BrightVision.RevitExporter', packageVersion: '1.15.5', sourceFiles, variants: producerVariants }));
+  await writeFile(buildManifestPath, JSON.stringify({ packageId: 'BrightVision.RevitExporter', packageVersion: '1.15.6', sourceFiles, variants: producerVariants }));
   return { root, moduleDirectory, installerSourceDirectory, exporterSourceDirectory, legalDirectory, buildManifestPath, outputLock: path.join(root, 'review.json'), acknowledgeReviewedOwnedSource: true };
 }
 

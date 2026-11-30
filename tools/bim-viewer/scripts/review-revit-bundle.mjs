@@ -45,14 +45,14 @@ export async function reviewRevitBundle({ moduleDirectory, buildManifestPath, ou
   if (typeof moduleDirectory !== 'string' || !path.isAbsolute(moduleDirectory)) throw new Error('An absolute local module directory is required.');
   const module = await plain(moduleDirectory), producerPath = await plain(buildManifestPath || path.join(path.dirname(module), 'exporter-build-manifest.json'));
   const producerBytes = await bytes(producerPath), producer = JSON.parse(producerBytes);
-  if (producer.packageId !== 'BrightVision.RevitExporter' || producer.packageVersion !== '1.15.5' || !Array.isArray(producer.variants) || producer.variants.length !== 14 || !Array.isArray(producer.sourceFiles) || producer.sourceFiles.length !== 65) throw new Error('Review requires the BV 1.15.5 / 65-source / 14-target local producer manifest.');
+  if (producer.packageId !== 'BrightVision.RevitExporter' || producer.packageVersion !== '1.15.6' || !Array.isArray(producer.variants) || producer.variants.length !== 14 || !Array.isArray(producer.sourceFiles) || producer.sourceFiles.length !== 65) throw new Error('Review requires the BV 1.15.6 / 65-source / 14-target local producer manifest.');
   const sourceNames = new Set();
   for (const source of producer.sourceFiles) {
     if (!/^[A-Za-z0-9_.-]+\.cs$/.test(source.name) || sourceNames.has(source.name) || !/^[a-f\d]{64}$/.test(source.sha256)) throw new Error('Invalid/duplicate local producer source identity.');
     sourceNames.add(source.name); if (hash(await bytes(path.join(exporterSourceDirectory, source.name))) !== source.sha256) throw new Error('Current exporter source differs from the local compiled source snapshot.');
   }
   const files = await inventory(module), manifestBytes = await bytes(path.join(module, 'bundle.json')), manifest = JSON.parse(manifestBytes);
-  if (manifest.schemaVersion !== 2 || manifest.packageId !== producer.packageId || manifest.packageVersion !== '1.15.5' || !Array.isArray(manifest.variants) || manifest.variants.length !== 14) throw new Error('Unexpected BV 1.15.5 module manifest.');
+  if (manifest.schemaVersion !== 2 || manifest.packageId !== producer.packageId || manifest.packageVersion !== '1.15.6' || !Array.isArray(manifest.variants) || manifest.variants.length !== 14) throw new Error('Unexpected BV 1.15.6 module manifest.');
   const records = {}, expected = new Set(['bundle.json', ...helpers, ...legalNames]); records['bundle.json'] = hash(manifestBytes);
   for (const name of helpers) {
     const actual = await bytes(path.join(module, name)), owned = await bytes(path.join(installerSourceDirectory, name));
@@ -84,7 +84,7 @@ export async function reviewRevitBundle({ moduleDirectory, buildManifestPath, ou
     }
   }
   for (let year = 2015; year <= 2026; year++) for (const runtime of year >= 2025 ? ['net8', 'net10'] : [year >= 2021 ? 'net48' : 'net45']) if (!targets.has(`${year}-${runtime}`)) throw new Error('A supported compile target is missing.');
-  if (expected.size !== 66 || files.length !== expected.size || files.some(name => !expected.has(name))) throw new Error('Unexpected module files; reviewed BV 1.15.5 must have exactly 66 files.');
+  if (expected.size !== 66 || files.length !== expected.size || files.some(name => !expected.has(name))) throw new Error('Unexpected module files; reviewed BV 1.15.6 must have exactly 66 files.');
   const lock = { schemaVersion: 1, packageId: manifest.packageId, packageVersion: manifest.packageVersion, sourceFileCount: producer.sourceFiles.length, variantCount: targets.size, moduleFileCount: files.length,
     producerManifestSha256: hash(producerBytes), sourceFiles: producer.sourceFiles, helpers: records,
     reviewScope: 'Explicitly reviewed local build; source/helper/legal/payload consistency checked. This is not an attestation for arbitrary downloaded binaries or a bit-for-bit reproducibility claim.' };

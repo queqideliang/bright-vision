@@ -7,7 +7,8 @@ param(
     [string]$AddinsRoot,
     [string]$MachineAddinsRoot,
     [bool]$ReplaceLegacy = $true,
-    [ValidateSet('net8','net10')][string]$Runtime
+    [ValidateSet('net8','net10')][string]$Runtime,
+    [bool]$IgnoreRunningRevit = $false
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -18,6 +19,7 @@ if ($RevitVersions) { $arguments.RevitVersions = $RevitVersions }
 if ($AddinsRoot) { $arguments.AddinsRoot = $AddinsRoot }
 if ($MachineAddinsRoot) { $arguments.MachineAddinsRoot = $MachineAddinsRoot }
 $arguments.ReplaceLegacy = $ReplaceLegacy
+if ($IgnoreRunningRevit) { $arguments.IgnoreRunningRevit = $true }
 if ($Runtime) {
     if (!$AddinsRoot -or !$RevitVersions) { throw 'Runtime overrides require explicit versions and a custom AddinsRoot.' }
     $arguments.RuntimeOverrides = @{}

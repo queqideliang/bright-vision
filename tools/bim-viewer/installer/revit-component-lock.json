@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "packageId": "BrightVision.RevitExporter",
-  "packageVersion": "1.15.5",
+  "packageVersion": "1.15.6",
   "sourceFileCount": 65,
   "variantCount": 14,
   "moduleFileCount": 66,
-  "producerManifestSha256": "5d6eab81a3eb40cc80a2085d6e1c254cd3b953910508f400e40cfed9ac55c9e2",
+  "producerManifestSha256": "2b22c8042183873d8191de6fa042f18e799055f622ff9dd11950e78685a45a02",
   "sourceFiles": [
     {
       "name": "Json.cs",
@@ -165,7 +165,7 @@
     },
     {
       "name": "PluginHelpWindow.cs",
-      "sha256": "3af39738687347e4e8405e083363eb245f3800c85a9bf9c5740339add55f94c1"
+      "sha256": "04ec5c54bb7cc40b171fede8af9737653cc244dfc56372d2e6a4c87040de86a6"
     },
     {
       "name": "PluginSupportCommands.cs",
@@ -177,7 +177,7 @@
     },
     {
       "name": "RevitApp.cs",
-      "sha256": "fbb4bf196e96d55096738cd44093426cea2c339c8b80d19c3cf8d62f9e1afea1"
+      "sha256": "67c80fc924d03eb7cce9ffd05e7fd9d6ac4694f8a256ff5f995bcf8bd8678e6f"
     },
     {
       "name": "ExportCompletionWindow.cs",
@@ -269,13 +269,13 @@
     }
   ],
   "helpers": {
-    "bundle.json": "32de1d3d875ecd510c8514fd24330fb57f7b07f577c2d9c9c42c9dde667b4349",
-    "Manage-BrightVisionPlugin.ps1": "49b443a3860306273546301b348e0956d81acc939ec5f8e7d0fe46902454d586",
+    "bundle.json": "48370db02e7eff5e569ff7a8b88428297b80e958b812a7a5b13a5a6dee63bb1c",
+    "Manage-BrightVisionPlugin.ps1": "59621db34fb543aa88bda877f94118a760bfa75bf3f355cd15f8e890b57cd5c3",
     "RevitHosts.ps1": "b50cbe85651c313e0deb9f2a3c3669261f7f7c95fa33178a3f8486baaa0d99b7",
     "LegacyMigration.ps1": "15924d45f68879413b4dedbe26daba0791561d4d53e08e2f05ddde3a956ac955",
     "BridgeMigration.ps1": "e6aa8106f9788b776eb85dba5d6f063c5d300d72e2fe2152d55d6658bcc02995",
-    "Invoke-BrightVisionSetup.ps1": "087936a0e711471fa97d62562544e564a1786c8967b048ca3c0ccc1bf63d9109",
-    "Collect-BrightVisionDiagnostics.ps1": "f4be77e6f12b2cbc7a4570d7ca88b6f1c29606c865903f0be7d3a47e030f46f2",
+    "Invoke-BrightVisionSetup.ps1": "84438af3f50ce48e6611672c2c7b4c4bde748688ec29af36691487fd3a5bcaae",
+    "Collect-BrightVisionDiagnostics.ps1": "edf727460840830e6f4274cf48f4b97c418f19bf76049fb9e734ff4571aa1f75",
     "README.md": "f67fb539c986d7daefd998ff2649f72741f9f1e71a1a73dab332250d00aa0daf",
     "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "NOTICE": "705bccbaaa3bbea8b4eca48c56080b386e2640f73cc5a4da18c8c2efbcbd3517"

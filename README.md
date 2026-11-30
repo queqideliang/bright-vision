@@ -9,17 +9,19 @@ BRIGHT VISION 是面向建筑与工程交付的开源社区 BIM 工具集，包�
 
 | 产品组件 | 最新公开预览版本 | 安装包下载 | 发行说明与校验 |
 |---|---|---|---|
-| **独立 Revit 插件（BV）** | **1.15.5**（支持 Revit 2015–2026 共 14 个编译目标） | [BV-1.15.5-Setup.exe](https://github.com/queqideliang/bright-vision/releases/download/revit-v1.15.5/BV-1.15.5-Setup.exe) | [revit-v1.15.5 发行说明与 SHA-256](https://github.com/queqideliang/bright-vision/releases/tag/revit-v1.15.5) |
-| **Windows 桌面查看器** | **0.10.0**（内嵌 BV 1.15.5 插件组件） | [Bright.Vision-0.10.0-Setup.exe](https://github.com/queqideliang/bright-vision/releases/download/viewer-v0.10.0/Bright.Vision-0.10.0-Setup.exe) | [viewer-v0.10.0 发行说明与 SHA-256](https://github.com/queqideliang/bright-vision/releases/tag/viewer-v0.10.0) |
+| **独立 Revit 插件（BV）** | **1.15.6**（支持 Revit 2015–2026 共 14 个编译目标） | [BV-1.15.6-Setup.exe](https://github.com/queqideliang/bright-vision/releases/download/revit-v1.15.6/BV-1.15.6-Setup.exe) | [revit-v1.15.6 发行说明与 SHA-256](https://github.com/queqideliang/bright-vision/releases/tag/revit-v1.15.6) |
+| **Windows 桌面查看器** | **0.10.0**（独立查看器，内嵌 BV 1.15.5 组件） | [Bright.Vision-0.10.0-Setup.exe](https://github.com/queqideliang/bright-vision/releases/download/viewer-v0.10.0/Bright.Vision-0.10.0-Setup.exe) | [viewer-v0.10.0 发行说明与 SHA-256](https://github.com/queqideliang/bright-vision/releases/tag/viewer-v0.10.0) |
 
 > **版本与升级说明**
-> - 查看器 `0.10.0` 已内嵌最新 `1.15.5` 插件组件；若仅需更新 Revit 插件，可直接下载轻量独立安装包 `BV-1.15.5-Setup.exe`（约 4.5 MB）。
-> - 安装器内置**防降级保护**：当本机已安装版本高于或等于安装包版本时，不会执行降级覆盖。若此前安装了旧版本（如 1.11 / 1.14 / 1.15.4），请保存并退出全部 Revit 进程后运行 `BV-1.15.5-Setup.exe` 即可平滑升级。
+> - 如需最新独立 Revit 插件，请直接下载轻量安装包 `BV-1.15.6-Setup.exe`（约 4.5 MB）；如同时需要桌面查看器，建议先装查看器 `0.10.0`，再装独立插件 `1.15.6`。
+> - 安装器内置**防降级保护**：当本机已安装版本高于或等于安装包版本时，不会执行降级覆盖。若此前安装了旧版本（如 1.11 / 1.14 / 1.15.4 / 1.15.5），请保存并退出全部 Revit 进程后运行 `BV-1.15.6-Setup.exe` 即可平滑升级。
+> - **进程检测优化（1.15.6 新增）**：自动排除其他 Windows 会话及非 Autodesk 同名进程，拦截时直接显示具体进程 PID 与路径；如确认已关闭 Revit 仍遇到后台残留拦截，可勾选界面上的 **“忽略后台 Revit 检测”** 后重试安装（底层原子写入与失败回滚仍完整生效）。
 > - 当前版本为未签名开发预览（`preview` 渠道）。下载完成后请核对 `SHA256SUMS.txt`；SHA-256 校验用于完整性核对，不代替发布者代码签名。
 
-## 本次更新亮点（1.15.5 / 0.10.0）
+## 本次更新亮点（1.15.6 / 0.10.0）
 
-### Revit 插件 1.15.5
+### Revit 插件 1.15.6
+- **安装器后台进程精准识别与兜底选项（1.15.6 修复）**：修复部分电脑关机重启后仍被误报“请先关闭 Revit 窗口”导致无法安装的问题——自动忽略其他会话与非 Autodesk 同名 `Revit.exe` 进程，拦截时直接展示具体进程 PID／窗口状态／路径，并提供显式的 **“忽略后台 Revit 检测”** 勾选兜底。
 - **双档导出模式（默认更快看模）**：导出窗口默认勾选 **二进制几何（`bv-geometry-v1`）**，并默认导出 Revit 属性面板可见的实例、类型与族参数（保留原始数值精度）；需要核对面板外全部工程字段或按长度／面积／体积统计时，可勾选 **导出完整工程属性与工程量（高级）**。
 - **导出前预计耗时区间**：新增预计总时长区间估算，并在独立进度窗口持续反馈已处理构件数、已写字节、阶段状态与超时提示；支持安全检查点取消与失败诊断落盘。
 - **网格优化与大容量支持**：默认开启曲面网格优化与坐标／法线／UV 完全一致的顶点复用；“单 ZIP 容量”支持按物理内存自动分档或手动上限，并持续校验磁盘余量。
@@ -35,7 +37,7 @@ BRIGHT VISION 是面向建筑与工程交付的开源社区 BIM 工具集，包�
 
 ## 快速开始
 
-1. **安装或升级插件**：保存工程并完全关闭所有 Revit 进程，运行 `BV-1.15.5-Setup.exe`，勾选检测到的 Revit 年份完成安装，重新启动 Revit。
+1. **安装或升级插件**：保存工程并完全关闭所有 Revit 进程，运行 `BV-1.15.6-Setup.exe`，勾选检测到的 Revit 年份完成安装，重新启动 Revit。
 2. **导出模型包**：在 Revit 中进入 **BV → BRIGHT VISION → 本地导出 模型 ZIP**（若自定义页签达上限，入口自动位于 **附加模块 / Add-Ins → BRIGHT VISION**），选择非模板三维视图与保存目录后导出。
 3. **查看与核对**：在完成窗口直接点击“打开模型”，或将生成的 `.zip` 交给接收方，在桌面查看器 `0.10.0` 或[在线工作台](https://bim-ai.netlify.app/workbench)打开查看与审核。
 4. **后续更新**：在 Revit 插件中进入 **BV → BRIGHT VISION → 检查更新**，或在桌面查看器中检查更新。客户端仅通过匿名 HTTPS 访问本官方 GitHub 仓库并核对长度与 SHA-256，不上传任何模型或工程文件。

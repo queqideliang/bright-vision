@@ -30,6 +30,7 @@ internal sealed class SetupOptions
     internal string Runtime;
     internal string ReportDirectory;
     internal bool ReplaceLegacy = true;
+    internal bool IgnoreRunningRevit = false;
 
     internal static SetupOptions Parse(string[] args)
     {
@@ -65,6 +66,9 @@ internal sealed class SetupOptions
                     break;
                 case "--replace-legacy":
                     if (!Boolean.TryParse(argument, out value.ReplaceLegacy)) throw new ArgumentException("Expected true or false for --replace-legacy.");
+                    break;
+                case "--ignore-running-revit":
+                    if (!Boolean.TryParse(argument, out value.IgnoreRunningRevit)) throw new ArgumentException("Expected true or false for --ignore-running-revit.");
                     break;
                 default: throw new ArgumentException("Unknown option: " + option);
             }
@@ -118,17 +122,22 @@ internal sealed class SetupEngine
 
     internal Dictionary<string, object> Run(string action, string[] years)
     {
-        return Run(action, years, options.ReplaceLegacy);
+        return Run(action, years, options.ReplaceLegacy, options.IgnoreRunningRevit);
     }
 
     internal Dictionary<string, object> Run(string action, string[] years, bool replaceLegacy)
     {
+        return Run(action, years, replaceLegacy, options.IgnoreRunningRevit);
+    }
+
+    internal Dictionary<string, object> Run(string action, string[] years, bool replaceLegacy, bool ignoreRunningRevit)
+    {
         Log.Write(action, "begin", "started", null);
-        try { return RunCore(action, years, replaceLegacy); }
+        try { return RunCore(action, years, replaceLegacy, ignoreRunningRevit); }
         catch (Exception error) { Log.Write(action, "complete", "failed", error); throw; }
     }
 
-    private Dictionary<string, object> RunCore(string action, string[] years, bool replaceLegacy)
+    private Dictionary<string, object> RunCore(string action, string[] years, bool replaceLegacy, bool ignoreRunningRevit)
     {
         bool diagnostic = action == "Diagnose";
         string command = "& " + Literal(Path.Combine(moduleRoot, diagnostic ? "Collect-BrightVisionDiagnostics.ps1" : "Invoke-BrightVisionSetup.ps1"));
@@ -143,6 +152,7 @@ internal sealed class SetupEngine
         if (options.AddinsRoot != null) command += (diagnostic ? " -UserAddinsRoot " : " -AddinsRoot ") + Literal(options.AddinsRoot);
         if (!diagnostic && options.Runtime != null) command += " -Runtime " + Literal(options.Runtime);
         if (!diagnostic) command += " -ReplaceLegacy:$" + (replaceLegacy ? "true" : "false");
+        if (!diagnostic && ignoreRunningRevit) command += " -IgnoreRunningRevit:$true";
         ProcessStartInfo start = new ProcessStartInfo();
         start.FileName = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe");
         start.Arguments = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " +
@@ -228,12 +238,19 @@ internal sealed class SetupForm : Form
     private readonly Button refresh = new Button();
     private readonly Button diagnose = new Button();
     private readonly CheckBox replaceLegacy = new CheckBox();
+    private readonly CheckBox ignoreRunningRevit = new CheckBox();
     private bool busy;
 
     private static string FriendlyError(string message)
     {
         if (message.StartsWith("Close all Revit processes", StringComparison.Ordinal))
-            return "请先保存模型并关闭所有 Revit 窗口，再安装或卸载插件。";
+        {
+            string detail = "";
+            int marker = message.IndexOf("Detected:", StringComparison.Ordinal);
+            if (marker >= 0) detail = "\r\n检测到进程：" + message.Substring(marker + 9).Trim();
+            return "请先保存模型并关闭所有 Revit 窗口，再安装或卸载插件。" + detail +
+                "\r\n若确认已关闭 Revit（或上方为后台残留/无关进程），可勾选“忽略后台 Revit 检测”后重试。";
+        }
         if (message.StartsWith("Another Bright.Vision registration", StringComparison.Ordinal) || message.StartsWith("Unmanaged file conflict", StringComparison.Ordinal))
             return "检测到其他方式安装的同一导出插件或同名文件，未覆盖。请先使用原安装方式卸载，再重试。\r\n" + message;
         return message;
@@ -265,34 +282,42 @@ internal sealed class SetupForm : Form
         MinimumSize = new Size(720, 610);
         AutoScaleMode = AutoScaleMode.Dpi;
         Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        Bitmap headerImage;
         using (Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("BrightVision.Brand.png"))
-        using (Bitmap image = new Bitmap(stream)) headerImage = new Bitmap(image);
-        PictureBox brandMark = new PictureBox { Image = headerImage, SizeMode = PictureBoxSizeMode.Zoom, Location = new Point(28, 24), Size = new Size(52, 52) };
-        Controls.Add(brandMark);
-        FormClosed += delegate { brandMark.Image.Dispose(); };
+        {
+            if (stream != null)
+            {
+                using (Bitmap image = new Bitmap(stream))
+                {
+                    PictureBox brandMark = new PictureBox { Image = new Bitmap(image), SizeMode = PictureBoxSizeMode.Zoom, Location = new Point(28, 24), Size = new Size(52, 52) };
+                    Controls.Add(brandMark);
+                    FormClosed += delegate { brandMark.Image.Dispose(); };
+                }
+            }
+        }
         Label title = new Label { Text = "BRIGHT VISION", Font = new Font("Segoe UI", 26F, FontStyle.Bold),
             ForeColor = Color.FromArgb(8, 43, 80), AutoSize = true, Location = new Point(92, 22) };
         Label detail = new Label { Text = "Revit 导出与土建工作台插件 · 当前 Windows 账户\r\n选择年份后点击“安装插件”；完成后重开 Revit，进入 BV 页签。", AutoSize = true, Location = new Point(32, 84) };
-        versions.SetBounds(32, 145, 656, 160);
+        versions.SetBounds(32, 145, 656, 150);
         versions.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
         versions.CheckOnClick = true;
         versions.BorderStyle = BorderStyle.FixedSingle;
         versions.ItemCheck += delegate { if (IsHandleCreated) BeginInvoke(new Action(UpdateButtons)); };
         replaceLegacy.Text = "替换原版导出入口（可恢复；已有桥接自动迁移）";
-        replaceLegacy.Checked = engine != null; replaceLegacy.AutoSize = true; replaceLegacy.Location = new Point(32, 315);
-        install.Text = "安装插件"; install.SetBounds(32, 355, 152, 42);
+        replaceLegacy.Checked = engine != null; replaceLegacy.AutoSize = true; replaceLegacy.Location = new Point(32, 304);
+        ignoreRunningRevit.Text = "忽略后台 Revit 检测（仅在确认已关闭 Revit 仍被拦截时勾选）";
+        ignoreRunningRevit.Checked = false; ignoreRunningRevit.AutoSize = true; ignoreRunningRevit.Location = new Point(32, 330);
+        install.Text = "安装插件"; install.SetBounds(32, 364, 152, 42);
         install.BackColor = Color.FromArgb(32, 91, 184); install.ForeColor = Color.White;
         install.FlatStyle = FlatStyle.Flat;
-        uninstall.Text = "卸载插件"; uninstall.SetBounds(198, 355, 152, 42);
-        diagnose.Text = "保存诊断"; diagnose.SetBounds(364, 355, 152, 42);
-        refresh.Text = "重新检测"; refresh.SetBounds(536, 355, 152, 42);
+        uninstall.Text = "卸载插件"; uninstall.SetBounds(198, 364, 152, 42);
+        diagnose.Text = "保存诊断"; diagnose.SetBounds(364, 364, 152, 42);
+        refresh.Text = "重新检测"; refresh.SetBounds(536, 364, 152, 42);
         refresh.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-        status.SetBounds(32, 417, 656, 124);
+        status.SetBounds(32, 420, 656, 130);
         status.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
         status.Multiline = true; status.ReadOnly = true; status.ScrollBars = ScrollBars.Vertical;
         status.BackColor = Color.White; status.BorderStyle = BorderStyle.FixedSingle;
-        Controls.AddRange(new Control[] { title, detail, versions, replaceLegacy, install, uninstall, diagnose, refresh, status });
+        Controls.AddRange(new Control[] { title, detail, versions, replaceLegacy, ignoreRunningRevit, install, uninstall, diagnose, refresh, status });
         AcceptButton = install;
         install.Click += async delegate { await Apply("Install"); };
         uninstall.Click += async delegate { await Apply("Uninstall"); };
@@ -314,6 +339,7 @@ internal sealed class SetupForm : Form
         diagnose.Enabled = !busy;
         versions.Enabled = !busy;
         replaceLegacy.Enabled = !busy;
+        ignoreRunningRevit.Enabled = !busy;
     }
 
     private async Task Detect(bool preserveMessage)
@@ -362,11 +388,12 @@ internal sealed class SetupForm : Form
         List<string> years = new List<string>();
         foreach (VersionChoice item in versions.CheckedItems) years.Add(item.Year);
         bool replace = replaceLegacy.Checked;
+        bool ignoreRunning = ignoreRunningRevit.Checked;
         busy = true; UpdateButtons();
         status.Text = action == "Install" ? "正在预检并安装插件…" : "正在卸载本安装器管理的插件…";
         try
         {
-            Dictionary<string, object> reply = await Task.Run(() => engine.Run(action, years.ToArray(), replace));
+            Dictionary<string, object> reply = await Task.Run(() => engine.Run(action, years.ToArray(), replace, ignoreRunning));
             List<string> messages = new List<string>();
             foreach (Dictionary<string, object> row in (IEnumerable)reply["results"])
             {

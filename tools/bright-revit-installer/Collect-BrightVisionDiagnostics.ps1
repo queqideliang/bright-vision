@@ -292,10 +292,21 @@ function Get-BvRevitProcesses([hashtable]$Context) {
     $rows = @(); $status = 'Observed'
     try {
         foreach ($process in @(Get-Process -Name Revit -ErrorAction SilentlyContinue)) {
-            $start = $null; $session = $null
+            $start = $null; $session = $null; $procPath = $null; $company = $null; $windowTitle = $null
             try { $start = $process.StartTime.ToUniversalTime().ToString('o') } catch { }
             try { $session = $process.SessionId } catch { }
-            $rows += [pscustomobject]@{ ProcessId = $process.Id; SessionId = $session; SameSessionAsCollector = ($null -ne $session -and $session -eq $Context.CurrentSessionId); StartedUtc = $start }
+            try { $procPath = $process.Path } catch { }
+            try { $windowTitle = $process.MainWindowTitle } catch { }
+            if ($procPath -and (Test-Path -LiteralPath $procPath -PathType Leaf)) {
+                try { $company = (Get-Item -LiteralPath $procPath).VersionInfo.CompanyName } catch { }
+            }
+            $rows += [pscustomobject]@{
+                ProcessId = $process.Id; SessionId = $session
+                SameSessionAsCollector = ($null -ne $session -and $session -eq $Context.CurrentSessionId)
+                StartedUtc = $start; Company = $company
+                HasWindow = (![string]::IsNullOrWhiteSpace($windowTitle))
+                Path = $(if ($procPath) { ConvertTo-BvDisplayPath $procPath $Context } else { $null })
+            }
         }
     }
     catch { $status = 'QueryFailed' }
