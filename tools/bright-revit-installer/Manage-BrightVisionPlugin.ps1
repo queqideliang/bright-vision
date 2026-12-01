@@ -135,11 +135,19 @@ function Get-ManifestBytes([string]$Path, [string]$TargetDirectory) {
     finally { $writer.Dispose(); $stream.Dispose() }
 }
 
+function Get-PayloadFilePath([string]$VariantId, [string]$Name, [bool]$SharedConverter) {
+    $subdirectory = if ($SharedConverter -and $Name -in $converterNames) { 'shared-scv' } else { $VariantId }
+    return Get-ChildPath (Get-ChildPath (Get-ChildPath $BundlePath 'payload') $subdirectory) $Name
+}
+
 function Get-Bundle {
     $manifest = Read-Json (Get-ChildPath $BundlePath 'bundle.json')
-    if ($manifest.schemaVersion -ne 2 -or $manifest.packageId -ne $packageId -or [string]::IsNullOrWhiteSpace($manifest.packageVersion)) { throw 'Unsupported bundle identity or schema.' }
+    if ($manifest.schemaVersion -notin @(2,3) -or $manifest.packageId -ne $packageId -or [string]::IsNullOrWhiteSpace($manifest.packageVersion)) { throw 'Unsupported bundle identity or schema.' }
     $bundleVersion = $null
     if (![version]::TryParse([string]$manifest.packageVersion, [ref]$bundleVersion)) { throw 'Unsupported bundle version.' }
+    $sharedConverter = $manifest.schemaVersion -eq 3
+    if ($bundleVersion -ge [version]'1.15.7' -and !$sharedConverter) { throw 'SCV-capable packages require the shared converter layout.' }
+    $verifiedShared = @{}
     $baseNames = if ($bundleVersion -ge [version]'1.7.0') { @($coreNames) + @($legalNames) } else { $coreNames }
     $variants = @{}
     foreach ($variant in @($manifest.variants)) {
@@ -151,6 +159,7 @@ function Get-Bundle {
         $files = @($variant.files)
         $converterCount = @($files | Where-Object { $_.name -in $converterNames }).Count
         if ($converterCount -notin @(0,4)) { throw "Payload $key must contain either none or all four approved converter files." }
+        if ($sharedConverter -and $converterCount -ne 4) { throw "Missing required offline SCV converter in $key." }
         $requiredNames = @($baseNames) + @($converterNames | Where-Object { $converterCount -eq 4 })
         if ($files.Count -ne $requiredNames.Count) { throw "Payload $key must contain exactly the approved core, version-specific license and optional converter files." }
         $seen = @{}
@@ -160,14 +169,20 @@ function Get-Bundle {
             if ($name -notin $requiredNames -or $seen.ContainsKey($name)) { throw "Unapproved or duplicate payload filename: $name" }
             $seen[$name] = $true
             if ([string]$file.sha256 -notmatch '^[0-9a-fA-F]{64}$' -or [long]$file.size -lt 0) { throw "Invalid hash or size metadata: $name" }
-            $filePath = Get-ChildPath $directory $name
+            if ($sharedConverter -and $name -in $converterNames -and $verifiedShared.ContainsKey($name)) {
+                $verified = $verifiedShared[$name]
+                if ($verified.sha256 -ne $file.sha256 -or $verified.size -ne $file.size) { throw "Inconsistent shared converter record: $name" }
+                continue
+            }
+            $filePath = Get-PayloadFilePath $key $name $sharedConverter
             if (!(Test-Path -LiteralPath $filePath -PathType Leaf) -or (Get-Item -LiteralPath $filePath -Force).Length -ne [long]$file.size -or (Get-FileDigest $filePath) -ne [string]$file.sha256) { throw "Payload hash/size mismatch: $filePath" }
+            if ($sharedConverter -and $name -in $converterNames) { $verifiedShared[$name] = $file }
         }
         $null = Get-ManifestBytes (Get-ChildPath $directory 'Bright.Vision.addin') $directory
         $variants[$key] = $variant
     }
     if (!$variants.Count) { throw 'The bundle has no built variants.' }
-    return [pscustomobject]@{ Manifest = $manifest; Variants = $variants }
+    return [pscustomobject]@{ Manifest = $manifest; Variants = $variants; SharedConverter = $sharedConverter }
 }
 
 function Get-Variant([string]$Year, $Bundle, [object[]]$Hosts) {
@@ -384,6 +399,7 @@ if ($Action -in @('Install', 'Uninstall')) {
 
 # Preflight every selected version before any mutation.
 $plans = @()
+$sharedBytes = @{}
 foreach ($year in $RevitVersions) {
     $directory = Get-ChildPath $AddinsRoot $year
     $state = Read-State $directory $year
@@ -437,12 +453,14 @@ foreach ($year in $RevitVersions) {
     }
     $files = @()
     foreach ($file in @($selectedVariants[$year].files)) {
-        $source = Get-ChildPath (Get-ChildPath (Get-ChildPath $BundlePath 'payload') $selectedVariants[$year].id) $file.name
+        $source = Get-PayloadFilePath $selectedVariants[$year].id $file.name $bundle.SharedConverter
         $destination = Get-ChildPath $directory $file.name
         if ($file.name -eq 'Bright.Vision.addin') { $bytes = Get-ManifestBytes $source $directory }
+        elseif ($sharedBytes.ContainsKey($file.name)) { $bytes = $sharedBytes[$file.name] }
         else {
             $bytes = [IO.File]::ReadAllBytes($source)
             if ((Get-BytesHash $bytes) -ne [string]$file.sha256 -or $bytes.Length -ne [long]$file.size) { throw "Payload changed after validation: $source" }
+            if ($bundle.SharedConverter -and $file.name -in $converterNames) { $sharedBytes[$file.name] = $bytes }
         }
         $hash = Get-BytesHash $bytes
         if ($null -eq $state) {

@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "packageId": "BrightVision.RevitExporter",
-  "packageVersion": "1.15.6",
+  "packageVersion": "1.15.7",
   "sourceFileCount": 65,
   "variantCount": 14,
-  "moduleFileCount": 66,
-  "producerManifestSha256": "2b22c8042183873d8191de6fa042f18e799055f622ff9dd11950e78685a45a02",
+  "moduleFileCount": 70,
+  "producerManifestSha256": "69daf549b8951e0102b38ecd85d7e304667938e061038729dfbde3bc14e63bae",
   "sourceFiles": [
     {
       "name": "Json.cs",
@@ -177,7 +177,7 @@
     },
     {
       "name": "RevitApp.cs",
-      "sha256": "67c80fc924d03eb7cce9ffd05e7fd9d6ac4694f8a256ff5f995bcf8bd8678e6f"
+      "sha256": "fdda6e1154f44b4e9b37c94739baa9677092cfa635edc0ef52b2c12be55f25f7"
     },
     {
       "name": "ExportCompletionWindow.cs",
@@ -269,8 +269,8 @@
     }
   ],
   "helpers": {
-    "bundle.json": "48370db02e7eff5e569ff7a8b88428297b80e958b812a7a5b13a5a6dee63bb1c",
-    "Manage-BrightVisionPlugin.ps1": "59621db34fb543aa88bda877f94118a760bfa75bf3f355cd15f8e890b57cd5c3",
+    "bundle.json": "3792b9895edc7301442cafd9b6a9c4f0060949aca2c54a644e2c4911653672c1",
+    "Manage-BrightVisionPlugin.ps1": "22da1316ebc5f0f19ccfd88e8d4050cc74a368bd0bbdd04eb5c7bbb2527f3707",
     "RevitHosts.ps1": "b50cbe85651c313e0deb9f2a3c3669261f7f7c95fa33178a3f8486baaa0d99b7",
     "LegacyMigration.ps1": "15924d45f68879413b4dedbe26daba0791561d4d53e08e2f05ddde3a956ac955",
     "BridgeMigration.ps1": "e6aa8106f9788b776eb85dba5d6f063c5d300d72e2fe2152d55d6658bcc02995",

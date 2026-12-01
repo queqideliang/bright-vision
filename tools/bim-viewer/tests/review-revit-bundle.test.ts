@@ -9,7 +9,7 @@ import { reviewRevitBundle } from '../scripts/review-revit-bundle.mjs';
 
 const workspace = path.resolve(fileURLToPath(new URL('../test-results/', import.meta.url)));
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, packageVersion = '1.15.6') {
   await mkdir(workspace, { recursive: true });
   const root = await mkdtemp(path.join(workspace, 'review-revit-'));
   t.after(async () => { assert.equal(path.dirname(root), workspace); await rm(root, { recursive: true, force: true }); });
@@ -24,15 +24,22 @@ async function fixture(t: TestContext) {
   const sourceFiles = [];
   for (let index = 0; index < 65; index++) { const name = `Source${index}.cs`, bytes = Buffer.from(`INERT SOURCE ${index}`); await writeFile(path.join(exporterSourceDirectory, name), bytes); sourceFiles.push({ name, sha256: hash(bytes) }); }
   const variants = [], producerVariants = [];
+  const converter = [];
+  if (packageVersion === '1.15.7') {
+    for (const suffix of ['node.exe', 'cjs', 'json', 'LICENSE']) {
+      const name = 'Bright.Vision.Converter.' + suffix;
+      converter.push(await put('payload/shared-scv/' + name, Buffer.from('INERT ' + name)));
+    }
+  }
   for (let year = 2015; year <= 2026; year++) for (const runtime of year >= 2025 ? ['net8','net10'] : [year >= 2021 ? 'net48' : 'net45']) {
     const id = `${year}-${runtime}`, relative = `payload/${id}/`, dll = await put(relative + 'Bright.Vision.Revit.dll', Buffer.from(`INERT DLL ${id}`));
     const addin = Buffer.from('<FullClassName>BrightVision.Revit.App</FullClassName><Assembly>Bright.Vision.Revit.dll</Assembly><VendorDescription>BRIGHT VISION</VendorDescription><AddInId>6F12FA44-368B-4E47-9197-3DE316D5392A</AddInId>');
     const files = [dll, await put(relative + 'Bright.Vision.addin', addin), await put(relative + 'Bright.Vision.LICENSE', legal.LICENSE), await put(relative + 'Bright.Vision.NOTICE', legal.NOTICE)];
-    variants.push({ id, year: String(year), runtime, files }); producerVariants.push({ id, buildStatus: 'built', files: [dll] });
+    variants.push({ id, year: String(year), runtime, files: [...files, ...converter] }); producerVariants.push({ id, buildStatus: 'built', files: [dll, ...converter] });
   }
-  await put('bundle.json', Buffer.from(JSON.stringify({ schemaVersion: 2, packageId: 'BrightVision.RevitExporter', packageVersion: '1.15.6', variants })));
+  await put('bundle.json', Buffer.from(JSON.stringify({ schemaVersion: converter.length ? 3 : 2, packageId: 'BrightVision.RevitExporter', packageVersion, variants })));
   const buildManifestPath = path.join(root, 'exporter-build-manifest.json');
-  await writeFile(buildManifestPath, JSON.stringify({ packageId: 'BrightVision.RevitExporter', packageVersion: '1.15.6', sourceFiles, variants: producerVariants }));
+  await writeFile(buildManifestPath, JSON.stringify({ packageId: 'BrightVision.RevitExporter', packageVersion, sourceFiles, variants: producerVariants }));
   return { root, moduleDirectory, installerSourceDirectory, exporterSourceDirectory, legalDirectory, buildManifestPath, outputLock: path.join(root, 'review.json'), acknowledgeReviewedOwnedSource: true };
 }
 
@@ -48,6 +55,16 @@ test('review requires an explicit acknowledgement and never writes a lock implic
   await assert.rejects(reviewRevitBundle({ ...options, acknowledgeReviewedOwnedSource: false }), /acknowledge-reviewed-owned-source/);
   await assert.rejects(readFile(options.outputLock), { code: 'ENOENT' });
 });
+test('the full package reviews one shared SCV runtime and rejects conflicting variant hashes', async t => {
+  const options = await fixture(t, '1.15.7');
+  const { lock } = await reviewRevitBundle(options);
+  assert.equal(lock.moduleFileCount, 70);
+  const file = path.join(options.moduleDirectory, 'bundle.json');
+  const manifest = JSON.parse(await readFile(file, 'utf8'));
+  manifest.variants[1].files.find((item: { name: string }) => item.name === 'Bright.Vision.Converter.cjs').sha256 = '0'.repeat(64);
+  await writeFile(file, JSON.stringify(manifest));
+  await assert.rejects(reviewRevitBundle(options), /size\/hash mismatch/);
+});
 test('changed current exporter sources or helpers cannot grant trust to an old build manifest', async t => {
   const source = await fixture(t); await writeFile(path.join(source.exporterSourceDirectory, 'Source0.cs'), 'CHANGED');
   await assert.rejects(reviewRevitBundle(source), /source differs/);
@@ -60,7 +77,7 @@ test('corrupt payload, changed legal attribution and additional files are reject
   const legal = await fixture(t); await writeFile(path.join(legal.moduleDirectory, 'NOTICE'), 'CHANGED');
   await assert.rejects(reviewRevitBundle(legal), /license\/NOTICE differs/);
   const extra = await fixture(t); await writeFile(path.join(extra.moduleDirectory, 'extra.exe'), 'INERT EXTRA');
-  await assert.rejects(reviewRevitBundle(extra), /exactly 66/);
+  await assert.rejects(reviewRevitBundle(extra), /Unexpected module files/);
 });
 test('review refuses to overwrite an unrelated existing file', async t => {
   const options = await fixture(t); await writeFile(options.outputLock, '{"private":"preserve"}');

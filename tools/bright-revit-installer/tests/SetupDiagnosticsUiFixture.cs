@@ -165,6 +165,7 @@ public static class SetupDiagnosticsUiFixture
             Detect(form, false, Row("2020", true, false, true, "netframework"), Row("2026", true, true, true, "net8"));
             Assert(install.Enabled && uninstall.Enabled && diagnose.Enabled && versions.CheckedItems.Count == 2, "Detection offers supported and managed years without starting installation");
             Assert(status.Text.Contains("尚未执行安装") && status.Text.Contains("保存诊断") && status.Text.Contains("无需关闭 Revit"), "Detection status requires an installation click and explains diagnosis availability");
+            Assert(!status.Text.Contains("请先退出 Revit") && !status.Text.Contains("请先保存模型并关闭"), "The initial detection screen does not report a running process");
             Assert(versions.Items[0].ToString().Contains(".NET Framework") && versions.Items[1].ToString().Contains(".NET 8"), "Year rows expose the runtime family");
             for (int i = 0; i < versions.Items.Count; i++) versions.SetItemChecked(i, false);
             Invoke(form, "UpdateButtons");

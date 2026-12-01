@@ -2,6 +2,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { readFile, readdir, lstat, mkdir, writeFile } from 'node:fs/promises';
+import { revitPayloadLayout } from './revit-payload.mjs';
 
 const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // The new Revit workbench still needs its own real-host acceptance. A prior
@@ -10,13 +11,9 @@ const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 if (process.env.BRIGHT_BUILD_PREVIEW_EXPORTER !== '1') {
   throw new Error('Unified Revit packaging remains a preview: the civil quantity workbench requires its own host acceptance. BRIGHT_BUILD_PREVIEW_EXPORTER=1 enables explicit local preview builds only.');
 }
-const source = path.resolve(process.env.BRIGHT_REVIT_BUNDLE || path.join(project, '../bright-revit-installer/artifacts/BV-1.15.6-release/module'));
 // Output override allows isolated workspace verification without touching the
 // actual generated preview directory. It never changes a Revit installation.
 const target = path.resolve(process.env.BRIGHT_REVIT_OUTPUT || path.join(project, 'installer/generated/revit-plugin'));
-const sourceKey = process.platform === 'win32' ? source.toLowerCase() : source;
-const targetKey = process.platform === 'win32' ? target.toLowerCase() : target;
-if (sourceKey === targetKey || sourceKey.startsWith(`${targetKey}${path.sep}`) || targetKey.startsWith(`${sourceKey}${path.sep}`)) throw new Error('Source and generated Revit module directories must be separate.');
 async function noRedirectedAncestors(file) {
   for (let cursor = file; cursor; cursor = path.dirname(cursor)) {
     try { if ((await lstat(cursor)).isSymbolicLink()) throw new Error('Bundle paths cannot contain links or junctions.'); }
@@ -24,7 +21,6 @@ async function noRedirectedAncestors(file) {
     if (path.dirname(cursor) === cursor) break;
   }
 }
-await noRedirectedAncestors(source); await noRedirectedAncestors(target);
 // Default packaging always checks the locally reviewed lock. Rebuilding C# may
 // change its bytes: use review-revit-bundle.mjs explicitly after auditing your
 // own local build. A different download path never grants trust to a module.
@@ -34,7 +30,13 @@ const lockInfo = await lstat(lockPath);
 if (!lockInfo.isFile() || lockInfo.isSymbolicLink() || lockInfo.nlink !== 1 || lockInfo.size > 65536) throw new Error('Invalid Revit component review lock.');
 const lock = JSON.parse(await readFile(lockPath, 'utf8'));
 const helperNames = ['bundle.json', 'Manage-BrightVisionPlugin.ps1', 'RevitHosts.ps1', 'LegacyMigration.ps1', 'BridgeMigration.ps1', 'Invoke-BrightVisionSetup.ps1', 'Collect-BrightVisionDiagnostics.ps1', 'README.md', 'LICENSE', 'NOTICE'];
-if (lock.schemaVersion !== 1 || lock.packageId !== 'BrightVision.RevitExporter' || lock.packageVersion !== '1.15.6' || lock.sourceFileCount !== 65 || lock.variantCount !== 14 || lock.moduleFileCount !== 66 || !lock.helpers || Object.keys(lock.helpers).length !== helperNames.length || helperNames.some(name => !/^[a-f0-9]{64}$/.test(lock.helpers[name]))) throw new Error('Unexpected Revit component review lock; explicitly review the local build first.');
+const layout = revitPayloadLayout(lock.packageVersion);
+if (lock.schemaVersion !== 1 || lock.packageId !== 'BrightVision.RevitExporter' || lock.sourceFileCount !== 65 || lock.variantCount !== 14 || lock.moduleFileCount !== layout.moduleFileCount || !lock.helpers || Object.keys(lock.helpers).length !== helperNames.length || helperNames.some(name => !/^[a-f0-9]{64}$/.test(lock.helpers[name]))) throw new Error('Unexpected Revit component review lock; explicitly review the local build first.');
+const source = path.resolve(process.env.BRIGHT_REVIT_BUNDLE || path.join(project, `../bright-revit-installer/artifacts/BV-${lock.packageVersion}-release/module`));
+const sourceKey = process.platform === 'win32' ? source.toLowerCase() : source;
+const targetKey = process.platform === 'win32' ? target.toLowerCase() : target;
+if (sourceKey === targetKey || sourceKey.startsWith(`${targetKey}${path.sep}`) || targetKey.startsWith(`${sourceKey}${path.sep}`)) throw new Error('Source and generated Revit module directories must be separate.');
+await noRedirectedAncestors(source); await noRedirectedAncestors(target);
 const helpers = new Map(helperNames.map(name => [name, lock.helpers[name]]));
 const hash = data => createHash('sha256').update(data).digest('hex');
 const snapshots = new Map();
@@ -60,7 +62,7 @@ const manifestBytes = await readFile(path.join(source, 'bundle.json')).catch(() 
 });
 if (manifestBytes.length > 1048576) throw new Error('Revit bundle manifest exceeds its size limit.');
 const manifest = JSON.parse(manifestBytes.toString('utf8'));
-if (manifest.schemaVersion !== 2 || manifest.packageId !== 'BrightVision.RevitExporter' || manifest.packageVersion !== '1.15.6' || !Array.isArray(manifest.variants) || manifest.variants.length !== 14) throw new Error('Unexpected Revit component identity or variant count.');
+if (manifest.schemaVersion !== layout.schemaVersion || manifest.packageId !== lock.packageId || manifest.packageVersion !== lock.packageVersion || !Array.isArray(manifest.variants) || manifest.variants.length !== 14) throw new Error('Unexpected Revit component identity or variant count.');
 const expected = new Set(helpers.keys()), variants = new Set();
 for (const [name, expectedHash] of helpers) {
   const bytes = name === 'bundle.json' ? manifestBytes : await readFile(path.join(source, name));
@@ -70,15 +72,15 @@ for (const [name, expectedHash] of helpers) {
 for (const variant of manifest.variants) {
   if (!/^(201[5-9]|202[0-6])-(net45|net48|net8|net10)$/.test(variant.id) || variant.id !== `${variant.year}-${variant.runtime}` || variants.has(variant.id)) throw new Error('Invalid/duplicate Revit variant.');
   variants.add(variant.id);
-  if (!Array.isArray(variant.files) || variant.files.length !== 4) throw new Error('Unexpected Revit payload file count.');
+  if (!Array.isArray(variant.files) || variant.files.length !== layout.names.length) throw new Error('Unexpected Revit payload file count.');
   const names = new Set();
   for (const file of variant.files) {
-    if (!['Bright.Vision.Revit.dll', 'Bright.Vision.addin', 'Bright.Vision.LICENSE', 'Bright.Vision.NOTICE'].includes(file.name) || names.has(file.name)) throw new Error('Unexpected Revit payload filename.');
-    if (!Number.isSafeInteger(file.size) || file.size < 1 || file.size > 16777216 || !/^[a-f0-9]{64}$/.test(file.sha256)) throw new Error('Invalid Revit payload size or hash.');
+    if (!layout.names.includes(file.name) || names.has(file.name)) throw new Error('Unexpected Revit payload filename.');
+    if (!Number.isSafeInteger(file.size) || file.size < 1 || file.size > layout.limit(file.name) || !/^[a-f0-9]{64}$/.test(file.sha256)) throw new Error('Invalid Revit payload size or hash.');
     names.add(file.name);
-    const name = `payload/${variant.id}/${file.name}`;
+    const name = layout.path(variant.id, file.name);
     expected.add(name);
-    const data = await readFile(path.join(source, name));
+    const data = snapshots.get(name) ?? await readFile(path.join(source, name));
     if (data.length !== file.size || hash(data) !== file.sha256) throw new Error(`Revit payload verification failed: ${name}`);
     snapshots.set(name, data);
   }

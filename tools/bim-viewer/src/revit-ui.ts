@@ -16,7 +16,7 @@ export function mountRevitUI() {
   const uninstall = element('revit-uninstall') as HTMLButtonElement;
   const desktop = window.desktopApp;
   const available = typeof desktop?.getRevitStatus === 'function';
-  let state: DesktopRevitState = { status: 'busy', exporterVersion: '1.7.0', hosts: [] };
+  let state: DesktopRevitState = { status: 'busy', exporterVersion: '', hosts: [] };
   let pending = false;
   let checking = available;
 
@@ -24,12 +24,18 @@ export function mountRevitUI() {
     const busy = pending || state.status === 'busy';
     element('revit-title').textContent = tr('Revit插件');
     element('revit-close').setAttribute('aria-label', tr('关闭Revit插件管理'));
-    element('revit-version').textContent = tr('随应用提供的导出插件：{0}', { '0': state.exporterVersion || '1.7.0' });
+    element('revit-version').hidden = !available || !state.exporterVersion;
+    element('revit-version').textContent = tr('随应用提供的导出插件：{0}', { '0': state.exporterVersion });
+    const deferredMessages: Record<string, string> = {
+      'running-revit': 'Revit 正在运行。请保存模型并关闭全部 Revit 窗口，再点“重新检测”。',
+      'current-user-required': '请用平时运行 Revit 的 Windows 账户打开查看器，再安装插件。',
+      'user-context-mismatch': '当前 Windows 账户与插件安装目标不符。请切换到目标账户后重试。',
+    };
     const statusMessages = {
       'not-needed': '未检测到 Revit。仍可直接打开导出的模型 ZIP，无需安装 Revit。',
       ready: '已检测到 Revit，可安装或修复导出插件。',
       installed: '导出插件已注册。重启 Revit，在 BV → BRIGHT VISION 面板打开“土建原始量工作台”或“本地导出模型 ZIP”。',
-      deferred: 'Revit 正在运行。请保存模型并关闭全部 Revit 窗口，再点“重新检测”。',
+      deferred: deferredMessages[state.code ?? ''] ?? '插件安装已推迟，请查看详情。',
       failed: '插件操作未完成。请重新检测后重试，或查看详情。',
       busy: '正在处理 Revit 插件，请稍候…',
     };
@@ -75,11 +81,11 @@ export function mountRevitUI() {
     element('revit-host-empty').hidden = !available || !!state.hosts.length || checking || busy;
     element('revit-host-empty').textContent = tr('未找到可管理的 Revit 版本。');
     element('revit-included').textContent = tr('导出插件已包含在本应用中，无需另行下载安装包。安装新的 Revit 后，也可在这里补注册。');
-    element('revit-instructions').textContent = tr('安装或修复前请保存模型并关闭全部 Revit 窗口。卸载插件会保留本工作台，并按安装记录恢复原有导出入口。');
+    element('revit-instructions').textContent = tr('卸载插件会保留本工作台，并按安装记录恢复原有导出入口。');
     element('revit-included').hidden = !available;
     element('revit-instructions').hidden = !available;
     element('revit-diagnostic-heading').textContent = tr('查看详情（原始诊断）');
-    element('revit-diagnostic').hidden = state.status !== 'failed' || (!state.message && !state.code);
+    element('revit-diagnostic').hidden = (state.status !== 'failed' && state.status !== 'deferred') || (!state.message && !state.code);
     element('revit-diagnostic-text').textContent = [state.code, state.message].filter(Boolean).join('\n');
     refresh.textContent = tr('重新检测');
     install.textContent = tr('安装 / 修复插件');

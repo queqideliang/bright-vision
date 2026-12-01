@@ -12,12 +12,15 @@ function Assert([bool]$Value,[string]$Message) { if (!$Value) { throw "ASSERT: $
 function New-Services([object[]]$Inventory=@(),[bool]$Running=$false) {
     $global:BrightRevitIntegrationFixture=@{Inventory=$Inventory;Running=$Running;Calls=(New-Object 'Collections.Generic.List[object]');Logs=(New-Object 'Collections.Generic.List[object]');InventoryReads=0;Sid='S-1-5-21-fixture';Failure=$null;LogFailure=$false}
     return @{
+        ExporterVersion='1.7.0'
         GetUserSid={ $global:BrightRevitIntegrationFixture.Sid }
         GetInventory={ $global:BrightRevitIntegrationFixture.InventoryReads++; $global:BrightRevitIntegrationFixture.Inventory }
-        GetRunning={ $global:BrightRevitIntegrationFixture.Running }
         RunManager={
             param($action,$years)
             $global:BrightRevitIntegrationFixture.Calls.Add([pscustomobject]@{Action=$action;Years=@($years)})
+            if ($action -in @('Install','Uninstall') -and $global:BrightRevitIntegrationFixture.Running) {
+                throw 'Close all Revit processes before installing or uninstalling the exporter. Detected: PID=123 (background)'
+            }
             if ($global:BrightRevitIntegrationFixture.Failure) { throw $global:BrightRevitIntegrationFixture.Failure }
             foreach ($year in $years) { [pscustomobject]@{RevitVersion=$year;Status=$(if ($action -eq 'Uninstall') {'Uninstalled'} elseif ($action -eq 'Plan') {'Ready'} else {'Installed'})} }
         }
@@ -41,9 +44,9 @@ Assert ($global:BrightRevitIntegrationFixture.Calls.Count -eq 0 -and $global:Bri
 $services=New-Services -Inventory @((HostRow)) -Running $true
 $result=Invoke-RevitIntegrationCore -RequestedAction Install -Context CurrentUser -Services $services
 Assert ($result.success -and $result.status -eq 'deferred' -and $result.code -eq 'running-revit') 'A running Revit defers plugin registration without failing the viewer.'
-Assert ($global:BrightRevitIntegrationFixture.Calls.Count -eq 0) 'A running Revit never reaches Plan or Install.'
+Assert ($result.message.Contains('PID=123')) 'The actual blocking process reported by the manager is available in details.'
 $result=Invoke-RevitIntegrationCore -RequestedAction Status -Context CurrentUser -Services $services
-Assert ($result.status -eq 'deferred') 'Read-only status explains the running-host restriction.'
+Assert ($result.status -eq 'ready') 'A read-only inventory can be refreshed while the host is running.'
 
 $services=New-Services -Inventory @((HostRow))
 $result=Invoke-RevitIntegrationCore -RequestedAction Install -Context AllUsers -Services $services
@@ -65,6 +68,16 @@ $services=New-Services -Inventory @((HostRow '2020' $true $true '1.7.0'))
 $result=Invoke-RevitIntegrationCore -RequestedAction Status -Context CurrentUser -Services $services
 Assert ($result.status -eq 'installed' -and $result.hosts[0].managedVersion -eq '1.7.0') 'Existing managed installation is reported without reinstalling.'
 Assert ($global:BrightRevitIntegrationFixture.Calls.Count -eq 0 -and $global:BrightRevitIntegrationFixture.Logs.Count -eq 0) 'Already-installed Status remains read-only.'
+$services=New-Services -Inventory @((HostRow '2020' $true $true '1.15.7')) -Running $true
+$services.ExporterVersion='1.15.6'
+$result=Invoke-RevitIntegrationCore -RequestedAction Install -Context CurrentUser -Services $services
+Assert ($result.code -eq 'already-installed' -and $result.hosts[0].managedVersion -eq '1.15.7' -and $global:BrightRevitIntegrationFixture.Calls.Count -eq 0) 'Starting the older viewer installer preserves a newer standalone exporter without a shutdown prompt.'
+$result=Invoke-RevitIntegrationCore -RequestedAction Status -Context CurrentUser -Services $services
+Assert ($result.status -eq 'installed' -and $result.exporterVersion -eq '1.15.6') 'Installed status uses the actual bundle version and respects newer exporters.'
+$services=New-Services -Inventory @((HostRow '2018' $true $true '1.15.7'),(HostRow '2020'))
+$services.ExporterVersion='1.15.6'
+$result=Invoke-RevitIntegrationCore -RequestedAction Install -Context CurrentUser -Services $services
+Assert ($result.success -and $global:BrightRevitIntegrationFixture.Calls[0].Years.Count -eq 1 -and $global:BrightRevitIntegrationFixture.Calls[0].Years[0] -eq '2020' -and $result.hosts[0].managedVersion -eq '1.15.7') 'A newer installed year is preserved while the missing year is registered.'
 foreach ($previousVersion in @('1.3.1','1.4.0','1.5.0','1.6.0')) {
     $services=New-Services -Inventory @((HostRow '2020' $true $true $previousVersion))
     $result=Invoke-RevitIntegrationCore -RequestedAction Status -Context CurrentUser -Services $services
@@ -105,18 +118,18 @@ function Invoke-FixtureCli([string]$RequestedAction,[string]$Module,[string]$Log
 $utf8=New-Object Text.UTF8Encoding($false)
 [IO.File]::WriteAllText((Join-Path $module 'Manage-BrightVisionPlugin.ps1'),'param($Action,$BundlePath) if ($Action -ne "Detect") { throw "Unexpected fixture mutation" }',$utf8)
 foreach ($name in @('RevitHosts.ps1','LegacyMigration.ps1','BridgeMigration.ps1')) {[IO.File]::WriteAllText((Join-Path $module $name),'# inert fixture',$utf8)}
-[IO.File]::WriteAllText((Join-Path $module 'bundle.json'),'{}',$utf8)
+[IO.File]::WriteAllText((Join-Path $module 'bundle.json'),'{"packageId":"BrightVision.RevitExporter","packageVersion":"1.15.6"}',$utf8)
 $log=Join-Path $fixtureRoot 'explicit-status.json'
 $cli=Invoke-FixtureCli 'Status' $module $log
 Assert ($cli.ExitCode -eq 0) 'The wrapper returns exit zero independently of business state.'
 $reply=$cli.Text | ConvertFrom-Json
-Assert ($reply.status -eq 'not-needed' -and (Test-Path -LiteralPath $log -PathType Leaf)) 'Explicit Status logging writes only the requested fixture file.'
+Assert ($reply.status -eq 'not-needed' -and $reply.exporterVersion -eq '1.15.6' -and (Test-Path -LiteralPath $log -PathType Leaf)) 'Explicit status reports the manifest version and writes only the requested fixture file.'
 $saved=[IO.File]::ReadAllText($log) | ConvertFrom-Json
 Assert ($saved.schemaVersion -eq 1 -and $saved.code -eq 'no-revit') 'The persisted integration log is valid JSON.'
 Remove-Item -LiteralPath (Join-Path $module 'BridgeMigration.ps1')
 $cli=Invoke-FixtureCli 'Status' $module (Join-Path $fixtureRoot 'missing-bridge.json')
 $reply=$cli.Text | ConvertFrom-Json
-Assert (!$reply.success -and $reply.code -eq 'bundle-unavailable' -and $reply.exporterVersion -eq '1.7.0') 'A missing bridge migration helper is rejected with current bundle metadata.'
+Assert (!$reply.success -and $reply.code -eq 'bundle-unavailable' -and $reply.exporterVersion -eq '1.15.6') 'A missing bridge migration helper is rejected with current bundle metadata.'
 Assert ($reply.message.Contains('BridgeMigration.ps1')) 'The missing helper is identified before invoking the manager.'
 $failureLog=Join-Path $fixtureRoot 'failed.json'
 $cli=Invoke-FixtureCli 'Install' (Join-Path $fixtureRoot 'missing-module') $failureLog

@@ -2,11 +2,11 @@ import { createHash, randomUUID } from 'node:crypto';
 import { lstat, readFile, readdir, realpath, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { revitPayloadLayout } from './revit-payload.mjs';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
 const helpers = ['Manage-BrightVisionPlugin.ps1', 'RevitHosts.ps1', 'LegacyMigration.ps1', 'BridgeMigration.ps1', 'Invoke-BrightVisionSetup.ps1', 'Collect-BrightVisionDiagnostics.ps1', 'README.md'];
 const legalNames = ['LICENSE', 'NOTICE'];
-const payloadNames = ['Bright.Vision.Revit.dll', 'Bright.Vision.addin', 'Bright.Vision.LICENSE', 'Bright.Vision.NOTICE'];
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const samePath = (a, b) => process.platform === 'win32' ? path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase() : path.resolve(a) === path.resolve(b);
 async function plain(file, optional = false) {
@@ -45,14 +45,15 @@ export async function reviewRevitBundle({ moduleDirectory, buildManifestPath, ou
   if (typeof moduleDirectory !== 'string' || !path.isAbsolute(moduleDirectory)) throw new Error('An absolute local module directory is required.');
   const module = await plain(moduleDirectory), producerPath = await plain(buildManifestPath || path.join(path.dirname(module), 'exporter-build-manifest.json'));
   const producerBytes = await bytes(producerPath), producer = JSON.parse(producerBytes);
-  if (producer.packageId !== 'BrightVision.RevitExporter' || producer.packageVersion !== '1.15.6' || !Array.isArray(producer.variants) || producer.variants.length !== 14 || !Array.isArray(producer.sourceFiles) || producer.sourceFiles.length !== 65) throw new Error('Review requires the BV 1.15.6 / 65-source / 14-target local producer manifest.');
+  const layout = revitPayloadLayout(producer.packageVersion);
+  if (producer.packageId !== 'BrightVision.RevitExporter' || !Array.isArray(producer.variants) || producer.variants.length !== 14 || !Array.isArray(producer.sourceFiles) || producer.sourceFiles.length !== 65) throw new Error('Review requires the BV 65-source / 14-target local producer manifest.');
   const sourceNames = new Set();
   for (const source of producer.sourceFiles) {
     if (!/^[A-Za-z0-9_.-]+\.cs$/.test(source.name) || sourceNames.has(source.name) || !/^[a-f\d]{64}$/.test(source.sha256)) throw new Error('Invalid/duplicate local producer source identity.');
     sourceNames.add(source.name); if (hash(await bytes(path.join(exporterSourceDirectory, source.name))) !== source.sha256) throw new Error('Current exporter source differs from the local compiled source snapshot.');
   }
   const files = await inventory(module), manifestBytes = await bytes(path.join(module, 'bundle.json')), manifest = JSON.parse(manifestBytes);
-  if (manifest.schemaVersion !== 2 || manifest.packageId !== producer.packageId || manifest.packageVersion !== '1.15.6' || !Array.isArray(manifest.variants) || manifest.variants.length !== 14) throw new Error('Unexpected BV 1.15.6 module manifest.');
+  if (manifest.schemaVersion !== layout.schemaVersion || manifest.packageId !== producer.packageId || manifest.packageVersion !== producer.packageVersion || !Array.isArray(manifest.variants) || manifest.variants.length !== 14) throw new Error('Unexpected BV module manifest.');
   const records = {}, expected = new Set(['bundle.json', ...helpers, ...legalNames]); records['bundle.json'] = hash(manifestBytes);
   for (const name of helpers) {
     const actual = await bytes(path.join(module, name)), owned = await bytes(path.join(installerSourceDirectory, name));
@@ -63,19 +64,25 @@ export async function reviewRevitBundle({ moduleDirectory, buildManifestPath, ou
     legal[name] = await bytes(path.join(legalDirectory, name)); const actual = await bytes(path.join(module, name));
     if (hash(actual) !== hash(legal[name])) throw new Error('Module license/NOTICE differs from the canonical company distribution text.'); records[name] = hash(actual);
   }
-  const targets = new Set();
+  const targets = new Set(), converterDigests = new Map();
   for (const variant of manifest.variants) {
     if (!/^(201[5-9]|202[0-6])-(net45|net48|net8|net10)$/.test(variant.id) || variant.id !== `${variant.year}-${variant.runtime}` || targets.has(variant.id)) throw new Error('Invalid/duplicate runtime variant.'); targets.add(variant.id);
     const compiled = producer.variants.filter(item => item.id === variant.id && item.buildStatus === 'built');
-    if (compiled.length !== 1 || !Array.isArray(variant.files) || variant.files.length !== 4) throw new Error('Expected a compiled target with four owned payload files.');
+    if (compiled.length !== 1 || !Array.isArray(variant.files) || variant.files.length !== layout.names.length) throw new Error('Expected a compiled target with its full payload.');
     const names = new Set();
     for (const file of variant.files) {
-      if (!payloadNames.includes(file.name) || names.has(file.name) || !Number.isSafeInteger(file.size) || file.size < 1 || file.size > 16777216 || !/^[a-f\d]{64}$/.test(file.sha256)) throw new Error('Invalid payload entry.'); names.add(file.name);
-      const relative = `payload/${variant.id}/${file.name}`; expected.add(relative); const data = await bytes(path.join(module, relative), 16777216);
-      if (data.length !== file.size || hash(data) !== file.sha256) throw new Error('Module payload size/hash mismatch.');
-      if (file.name === 'Bright.Vision.Revit.dll') {
+      if (!layout.names.includes(file.name) || names.has(file.name) || !Number.isSafeInteger(file.size) || file.size < 1 || file.size > layout.limit(file.name) || !/^[a-f\d]{64}$/.test(file.sha256)) throw new Error('Invalid payload entry.'); names.add(file.name);
+      const relative = layout.path(variant.id, file.name);
+      expected.add(relative);
+      const converter = layout.isConverter(file.name);
+      const verified = converterDigests.get(relative);
+      const data = verified ? null : await bytes(path.join(module, relative), layout.limit(file.name));
+      const digest = verified ?? { size: data.length, sha256: hash(data) };
+      if (digest.size !== file.size || digest.sha256 !== file.sha256) throw new Error('Module payload size/hash mismatch.');
+      if (converter) converterDigests.set(relative, digest);
+      if (file.name === 'Bright.Vision.Revit.dll' || converter) {
         const claim = compiled[0].files.filter(item => item.name === file.name);
-        if (claim.length !== 1 || claim[0].sha256 !== file.sha256 || claim[0].size !== file.size) throw new Error('DLL bytes differ from the locally built producer manifest.');
+        if (claim.length !== 1 || claim[0].sha256 !== file.sha256 || claim[0].size !== file.size) throw new Error('Payload bytes differ from the locally built producer manifest.');
       } else if (file.name === 'Bright.Vision.LICENSE' && hash(data) !== hash(legal.LICENSE) || file.name === 'Bright.Vision.NOTICE' && hash(data) !== hash(legal.NOTICE)) throw new Error('Per-variant legal attribution is missing or changed.');
       else if (file.name === 'Bright.Vision.addin') {
         const xml = data.toString('utf8');
@@ -84,7 +91,7 @@ export async function reviewRevitBundle({ moduleDirectory, buildManifestPath, ou
     }
   }
   for (let year = 2015; year <= 2026; year++) for (const runtime of year >= 2025 ? ['net8', 'net10'] : [year >= 2021 ? 'net48' : 'net45']) if (!targets.has(`${year}-${runtime}`)) throw new Error('A supported compile target is missing.');
-  if (expected.size !== 66 || files.length !== expected.size || files.some(name => !expected.has(name))) throw new Error('Unexpected module files; reviewed BV 1.15.6 must have exactly 66 files.');
+  if (expected.size !== layout.moduleFileCount || files.length !== expected.size || files.some(name => !expected.has(name))) throw new Error('Unexpected module files in the reviewed bundle.');
   const lock = { schemaVersion: 1, packageId: manifest.packageId, packageVersion: manifest.packageVersion, sourceFileCount: producer.sourceFiles.length, variantCount: targets.size, moduleFileCount: files.length,
     producerManifestSha256: hash(producerBytes), sourceFiles: producer.sourceFiles, helpers: records,
     reviewScope: 'Explicitly reviewed local build; source/helper/legal/payload consistency checked. This is not an attestation for arbitrary downloaded binaries or a bit-for-bit reproducibility claim.' };

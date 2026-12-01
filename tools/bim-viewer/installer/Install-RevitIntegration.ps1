@@ -43,7 +43,7 @@ function Invoke-RevitIntegrationCore {
     param([string]$RequestedAction,[string]$Context,[string]$ExpectedSid,[hashtable]$Services,[bool]$PersistStatus=$false)
     $result = [ordered]@{
         schemaVersion=1; success=$true; action=$RequestedAction; status='not-needed'; code='no-revit'
-        exporterVersion='1.7.0'; hosts=@(); warnings=@(); message='No supported Revit installation was found.'
+        exporterVersion=$Services.ExporterVersion; hosts=@(); warnings=@(); message='No supported Revit installation was found.'
         checkedAt=[DateTime]::UtcNow.ToString('o'); installContext=$Context
     }
     try {
@@ -78,19 +78,25 @@ function Invoke-RevitIntegrationCore {
                 $result.message='One or more detected Revit runtimes have no verified matching exporter. No partial installation was attempted.'
                 break
             }
-            if (& $Services.GetRunning) {
-                $result.status='deferred'; $result.code='running-revit'
-                $result.message='Save your work and close Revit, then retry from the viewer. The viewer installation is complete.'
-                break
-            }
+            # Status is read-only. For writes the bundled manager checks the host
+            # immediately before mutation and returns the matching process details.
             if ($RequestedAction -eq 'Status') {
-                $needsInstall = @($detected | Where-Object { !$_.Managed -or ($_.PSObject.Properties.Name -contains 'ManagedVersion' -and $_.ManagedVersion -ne $result.exporterVersion) })
+                $needsInstall = @($detected | Where-Object { !$_.Managed -or [version]$_.ManagedVersion -lt [version]$result.exporterVersion })
                 $result.status = if ($needsInstall.Count) {'ready'} else {'installed'}
                 $result.code = if ($needsInstall.Count) {'installation-required'} else {'already-installed'}
                 $result.message = if ($needsInstall.Count) {'The Revit exporter can be installed or repaired for this user.'} else {'The detected Revit exporters are installed for this user.'}
                 break
             }
-            $years = @($(if ($RequestedAction -eq 'Uninstall') {$managed} else {$detected}) | ForEach-Object { [string]$_.RevitVersion })
+            $targets = $managed
+            if ($RequestedAction -eq 'Install') {
+                $targets = @($detected | Where-Object { !$_.Managed -or [version]$_.ManagedVersion -le [version]$result.exporterVersion })
+                if (!$targets.Count) {
+                    $result.status='installed'; $result.code='already-installed'
+                    $result.message='The detected Revit installations already have a newer exporter.'
+                    break
+                }
+            }
+            $years = @($targets | ForEach-Object { [string]$_.RevitVersion })
             if ($RequestedAction -eq 'Install') { $null = & $Services.RunManager 'Plan' $years }
             $operations = @(& $Services.RunManager $RequestedAction $years)
             if ($operations.Count -ne $years.Count) { throw 'The exporter manager returned an incomplete result.' }
@@ -125,10 +131,17 @@ if ($MyInvocation.InvocationName -eq '.') { return }
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
 $ProgressPreference='SilentlyContinue'
 $explicitLog = $PSBoundParameters.ContainsKey('LogPath')
+$bundleVersion = ''
 try {
     $module = Assert-RevitIntegrationPath $ModulePath
     $manager = Join-Path $module 'Manage-BrightVisionPlugin.ps1'
-    foreach ($name in @('Manage-BrightVisionPlugin.ps1','RevitHosts.ps1','LegacyMigration.ps1','BridgeMigration.ps1','bundle.json')) {
+    $manifest = Assert-RevitIntegrationPath (Join-Path $module 'bundle.json')
+    $metadata = [IO.File]::ReadAllText($manifest) | ConvertFrom-Json
+    if ($metadata.packageId -cne 'BrightVision.RevitExporter' -or ![version]::TryParse([string]$metadata.packageVersion, [ref]$null)) {
+        throw 'Invalid exporter bundle identity or version.'
+    }
+    $bundleVersion = [string]$metadata.packageVersion
+    foreach ($name in @('Manage-BrightVisionPlugin.ps1','RevitHosts.ps1','LegacyMigration.ps1','BridgeMigration.ps1')) {
         $file = Assert-RevitIntegrationPath (Join-Path $module $name)
         if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "The bundled Revit integration component is missing: $name" }
     }
@@ -136,9 +149,8 @@ try {
         if ($InstallContext -eq 'AllUsers') { $LogPath=Join-Path ([IO.Path]::GetDirectoryName($module)) 'revit-integration\machine-setup.json' }
         else { $LogPath=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Bright.Vision\RevitIntegration\last-result.json' }
     }
-    $services=@{ Warnings=(New-Object 'Collections.Generic.List[string]') }
+    $services=@{ ExporterVersion=$bundleVersion; Warnings=(New-Object 'Collections.Generic.List[string]') }
     $services.GetUserSid={ [Security.Principal.WindowsIdentity]::GetCurrent().User.Value }
-    $services.GetRunning={ @(Get-Process -Name Revit -ErrorAction SilentlyContinue).Count -gt 0 }
     $services.GetInventory={
         if ([Environment]::Is64BitOperatingSystem -and ![Environment]::Is64BitProcess) { throw 'Use 64-bit Windows PowerShell to inspect 64-bit Revit registrations.' }
         $inventory=@(& $manager -Action Detect -BundlePath $module -WarningAction SilentlyContinue)
@@ -163,7 +175,7 @@ try {
     $reply=Invoke-RevitIntegrationCore -RequestedAction $Action -Context $InstallContext -ExpectedSid $ExpectedUserSid -Services $services -PersistStatus $explicitLog
 }
 catch {
-    $reply=[pscustomobject]@{schemaVersion=1;success=$false;action=$Action;status='failed';code='bundle-unavailable';exporterVersion='1.7.0';hosts=@();warnings=@();message=$_.Exception.Message;checkedAt=[DateTime]::UtcNow.ToString('o')}
+    $reply=[pscustomobject]@{schemaVersion=1;success=$false;action=$Action;status='failed';code='bundle-unavailable';exporterVersion=$bundleVersion;hosts=@();warnings=@();message=$_.Exception.Message;checkedAt=[DateTime]::UtcNow.ToString('o')}
     if ($LogPath -and ($Action -ne 'Status' -or $explicitLog)) { try { Write-RevitIntegrationLog $LogPath $reply } catch { } }
 }
 $reply | ConvertTo-Json -Depth 12 -Compress

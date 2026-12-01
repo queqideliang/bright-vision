@@ -11,7 +11,8 @@ import { cp, link, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, unlink,
 const run = promisify(execFile);
 const project = fileURLToPath(new URL('../', import.meta.url));
 const script = path.join(project, 'scripts/prepare-revit.mjs');
-const frozen = path.resolve(process.env.BRIGHT_REVIT_TEST_BUNDLE || path.join(project, '../bright-revit-installer/artifacts/BV-1.15.6-release/module'));
+const lock = JSON.parse(await readFile(path.join(project, 'installer/revit-component-lock.json'), 'utf8'));
+const frozen = path.resolve(process.env.BRIGHT_REVIT_TEST_BUNDLE || path.join(project, `../bright-revit-installer/artifacts/BV-${lock.packageVersion}-release/module`));
 // Public source CI has no redistributed Autodesk SDK or compiled module. Only
 // these integration fixtures skip there. A present local module runs every
 // check; malformed or changed modules remain failures, never skips.
@@ -46,16 +47,19 @@ test('unified Revit packaging requires an explicit preview opt-in before any fil
   await assert.rejects(stat(f.target), { code: 'ENOENT' });
 });
 
-integrationTest('preview copies all 14 frozen 1.15.6 variants and every verified helper', async t => {
+integrationTest('preview copies all 14 frozen variants and every verified helper', async t => {
   const f = await fixture(t, false);
   const result = await prepare(frozen, f.target);
-  assert.match(result.stdout, /preview Revit component 1\.15\.6: 14 variants, 66 files/);
+  assert.ok(result.stdout.includes(`preview Revit component ${lock.packageVersion}: 14 variants, ${lock.moduleFileCount} files`));
   const manifest = JSON.parse(await readFile(path.join(f.target, 'bundle.json'), 'utf8'));
-  assert.equal(manifest.packageVersion, '1.15.6');
+  assert.equal(manifest.packageVersion, lock.packageVersion);
   assert.equal(manifest.variants.length, 14);
   for (const helper of helperNames) assert.equal(digest(await readFile(path.join(f.target, helper))), digest(await readFile(path.join(frozen, helper))), helper);
   for (const variant of manifest.variants) {
-    for (const file of variant.files) assert.equal(digest(await readFile(path.join(f.target, 'payload', variant.id, file.name))), file.sha256);
+    for (const file of variant.files) {
+      const directory = manifest.schemaVersion === 3 && file.name.startsWith('Bright.Vision.Converter.') ? 'shared-scv' : variant.id;
+      assert.equal(digest(await readFile(path.join(f.target, 'payload', directory, file.name))), file.sha256);
+    }
   }
   assert.deepEqual((await readdir(f.target)).sort(), [...helperNames, 'payload'].sort());
   await prepare(frozen, f.target);
@@ -98,7 +102,7 @@ integrationTest('unexpected source and generated files are preserved and block p
   assert.equal(await readFile(note, 'utf8'), 'PRESERVE');
 });
 
-integrationTest('old or incomplete bundles cannot enter the 1.15.6 preview', async t => {
+integrationTest('old or incomplete bundles cannot enter the preview', async t => {
   for (const mutate of [
     (value: { packageVersion: string; variants: unknown[] }) => { value.packageVersion = '1.4.0'; },
     (value: { packageVersion: string; variants: unknown[] }) => { value.variants.pop(); },

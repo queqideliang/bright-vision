@@ -1,6 +1,6 @@
 # BRIGHT VISION 源码构建
 
-当前本地构建使用查看器 0.7.1 / BV 1.11.3（45 份生产源码、14 个目标、66 个模块文件）。当前审核脚本和组件锁已与这组版本一致。下文的 0.7.0 / BV 1.7.0 构建步骤仅用于历史标签 checkout，不适用于当前模块。
+查看器 0.10.1 包含 Revit 插件 1.15.7。`installer/revit-component-lock.json` 记录发布时核对的 65 个导出器源文件、14 个编译目标和 70 个模块文件。下文单列旧标签的构建记录。
 
 Copyright © 2026 BRIGHT VISION。自有公开源码采用 Apache-2.0；项目名称、公司名称与 BV 标识的商标使用权不由该许可证授予。保留 LICENSE、NOTICE 与第三方声明。
 
@@ -18,6 +18,23 @@ npm run serve:web
 Web 构建不需要 Revit 或 Autodesk SDK。公开源代码中不附带 Revit 的 API DLL、客户模型、测试导出包或预编译插件。没有已审查插件模块的环境会明确 **SKIP** `prepare-revit` 的模块集成测试；其余测试正常执行。存在模块时这些集成测试必须完整执行，校验失败不能被当作跳过或通过。
 
 ## Windows 完整预览包
+
+### 构建 0.10.1
+
+先在本机按[导出器构建说明](../bright-revit-exporter/BUILDING.md)生成 `artifacts/revit-build` 和 `artifacts/revit-setup`。编译器和本地引用版本可能影响二进制散列。检查这次构建的源码与模块后，从 `tools/bim-viewer` 执行以下命令，为自建模块生成对应的组件锁并构建安装包。
+
+```powershell
+$env:BRIGHT_REVIT_BUNDLE = (Resolve-Path '../../artifacts/revit-setup/module').Path
+$env:BRIGHT_REVIT_TEST_BUNDLE = $env:BRIGHT_REVIT_BUNDLE
+$env:BRIGHT_BUILD_PREVIEW_EXPORTER = '1'
+node scripts/review-revit-bundle.mjs --bundle $env:BRIGHT_REVIT_BUNDLE --exporter-build-manifest ../../artifacts/revit-build/build-manifest.json --acknowledge-reviewed-owned-source
+npm test
+npm run dist:win
+```
+
+安装包写入 `release/`。打包时会核对插件模块、共享 SCV 运行时及许可文件。
+
+## 历史版本
 
 ### 先选择对应版本的独立工作目录
 

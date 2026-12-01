@@ -365,7 +365,7 @@ internal sealed class SetupForm : Form
         }
         if (!preserveMessage) status.Text = versions.Items.Count == 0 ?
             "未检测到 Revit 2015–2026。安装 Revit 后可重新检测。" :
-            "尚未执行安装：已勾选检测到且有匹配插件的版本，请先退出 Revit，再点击“安装插件”。\r\n只为当前 Windows 账户注册；未出现 BV 时可点击“保存诊断”，无需关闭 Revit。";
+            "尚未执行安装。请核对已勾选的 Revit 年份，点击“安装插件”。\r\n只为当前 Windows 账户注册；可点击“保存诊断”检查注册情况，无需关闭 Revit。";
         UpdateButtons();
     }
 

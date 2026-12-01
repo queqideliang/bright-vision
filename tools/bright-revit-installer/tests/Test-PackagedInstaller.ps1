@@ -59,7 +59,13 @@ foreach ($name in @('LICENSE','NOTICE')) {
     $record=@($embedded.legalNotices | Where-Object name -eq $name)
     Assert ($record.Count -eq 1 -and $record[0].sha256 -ceq $expectedLegal[$name] -and (Get-FileHash -LiteralPath (Join-Path $cacheDirectory $name)).Hash -ieq $expectedLegal[$name]) 'Actual module includes the reviewed readable root legal text.'
 }
-Assert (@(Get-ChildItem -LiteralPath $cacheDirectory -Recurse -File).Count -eq 66) 'Full package contains 56 per-variant payload files and 10 metadata/helper/legal files.'
+$fullScv = [version]$ExpectedVersion -ge [version]'1.15.7'
+$expectedModuleFiles = if ($fullScv) { 70 } else { 66 }
+Assert (@(Get-ChildItem -LiteralPath $cacheDirectory -Recurse -File).Count -eq $expectedModuleFiles) 'Full package contains the expected unique payload and metadata files.'
+if ($fullScv) {
+    Assert ($embedded.schemaVersion -eq 3 -and (Get-Item -LiteralPath $installer).Length -le 100MB) 'Full SCV package fits the older clients update limit.'
+    Assert (@(Get-ChildItem -LiteralPath $cacheDirectory -Recurse -File -Filter 'Bright.Vision.Converter.*').Count -eq 4) 'Package stores one complete shared converter.'
+}
 Assert ((Get-ChildItem -LiteralPath (Join-Path $cacheDirectory 'payload') -Recurse -Filter '*.dll' -File).Count -eq 14) 'Embedded payload has exactly one owned DLL per variant.'
 Assert (@(Get-ChildItem -LiteralPath $cacheDirectory -Recurse -File | Where-Object {$_.Name -like 'BOS*.dll' -or $_.Name -like '*LegacyBridge.dll' -or $_.Name -like 'RevitAPI*.dll'}).Count -eq 0) 'No vendor, bridge, or Autodesk API DLL is embedded.'
 [void][Reflection.Assembly]::LoadFrom($utility)
@@ -70,7 +76,13 @@ foreach ($year in 2015..2026) {
     $directory=Join-Path $target ([string]$year)
     Assert ((Get-FileHash -LiteralPath (Join-Path $directory 'Bright.Vision.Revit.dll')).Hash -ieq $expected.sha256) "Installed $year DLL matches embedded $runtime payload."
     $state=[IO.File]::ReadAllText((Join-Path $directory '.BrightVision.RevitExporter.install.json')) | ConvertFrom-Json
-    Assert (@($variant.files).Count -eq 4 -and @($state.files).Count -eq 4) "Installed $year owns the complete four-file payload."
+    $expectedPayloadFiles = if ($fullScv) { 8 } else { 4 }
+    Assert (@($variant.files).Count -eq $expectedPayloadFiles -and @($state.files).Count -eq $expectedPayloadFiles) "Installed $year owns the complete payload."
+    if ($fullScv) {
+        foreach ($file in @($variant.files | Where-Object name -like 'Bright.Vision.Converter.*')) {
+            Assert ((Get-FileHash -LiteralPath (Join-Path $directory $file.name)).Hash -ieq $file.sha256) "Installed $year contains the verified $($file.name)."
+        }
+    }
     foreach ($name in @('LICENSE','NOTICE')) {
         $filename='Bright.Vision.'+$name
         $source=@($variant.files | Where-Object name -eq $filename)

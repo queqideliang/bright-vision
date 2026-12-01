@@ -153,6 +153,6 @@ if (!$SkipFixture) {
 }
 foreach ($record in $sourceHashes) { if ((Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $record.name)).Hash.ToLowerInvariant() -cne $record.sha256) { throw 'Exporter source changed during compilation; rebuild a consistent bundle.' } }
 if (!$variants.Count) { throw 'No valid build targets were selected.' }
-$manifest = [ordered]@{ schemaVersion = 1; packageId = 'BrightVision.RevitExporter'; packageVersion = '1.15.6'; productName = 'BV - BRIGHT VISION'; addinId = '6F12FA44-368B-4E47-9197-3DE316D5392A'; vendorId = 'BRVI'; fullClassName = 'BrightVision.Revit.App'; sourceFiles=$sourceHashes; variants = $variants }
+$manifest = [ordered]@{ schemaVersion = 1; packageId = 'BrightVision.RevitExporter'; packageVersion = '1.15.7'; productName = 'BV - BRIGHT VISION'; addinId = '6F12FA44-368B-4E47-9197-3DE316D5392A'; vendorId = 'BRVI'; fullClassName = 'BrightVision.Revit.App'; sourceFiles=$sourceHashes; variants = $variants }
 [IO.File]::WriteAllText((Join-Path $output 'build-manifest.json'),($manifest | ConvertTo-Json -Depth 12),(New-Object Text.UTF8Encoding($false)))
 [pscustomobject]@{ Result = 'Built'; Variants = $variants.Count; Manifest = (Join-Path $output 'build-manifest.json'); HostVerification = $false }

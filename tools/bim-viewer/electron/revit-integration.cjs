@@ -2,14 +2,14 @@ const { spawn } = require('node:child_process');
 const path = require('node:path');
 const { app, ipcMain, dialog } = require('electron');
 
-const EMPTY = { status: 'ready', exporterVersion: '1.7.0', hosts: [] };
+const EMPTY = { status: 'ready', exporterVersion: '', hosts: [] };
 const STATES = new Set(['not-needed', 'ready', 'installed', 'deferred', 'failed']);
 
 function normalizeResult(value) {
   if (!value || typeof value !== 'object' || !STATES.has(value.status) || !Array.isArray(value.hosts)) throw new Error('Invalid integration response.');
   return {
     status: value.status,
-    exporterVersion: typeof value.exporterVersion === 'string' ? value.exporterVersion.slice(0, 40) : '1.7.0',
+    exporterVersion: typeof value.exporterVersion === 'string' ? value.exporterVersion.slice(0, 40) : '',
     hosts: value.hosts.slice(0, 24).map(host => {
       if (!host || !/^(201[5-9]|202[0-6])$/.test(String(host.year)) || !['installed', 'ready', 'unsupported'].includes(host.status)) throw new Error('Invalid host response.');
       return { year: String(host.year), runtime: String(host.runtime || 'unknown').slice(0, 40), managed: host.managed === true, status: host.status,

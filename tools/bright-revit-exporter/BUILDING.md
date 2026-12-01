@@ -1,5 +1,22 @@
 # 从社区源码构建 Revit 插件
 
+## 1.15.7 离线 SCV 安装包
+
+从仓库根目录在 Windows x64 PowerShell 中执行。SCV 转换器使用 Node.js 24.14.0，对应的运行时许可位于 `converter-licenses/`。将 `reference-paths.example.json` 复制成自己的本机配置，指定 Revit API 与编译用框架的引用路径。数量夹具还会从 `tools/revit-reference-cache/framework/net45` 读取 .NET 4.5 引用程序集，可用 `-ReferenceCache` 指定包含该相对子目录的其他位置。请为本次构建使用新的输出目录。
+
+```powershell
+$hostConfig = 'C:\DevConfig\bright-revit.json'
+npm ci --prefix tools/bim-viewer
+node tools/bim-viewer/scripts/build-brand-assets.mjs
+node tools/bim-viewer/scripts/build-scv-converter.mjs artifacts/scv-converter
+.\tools\bright-revit-exporter\Build-Exporter.ps1 -HostConfigPath $hostConfig -ScvConverterPath artifacts/scv-converter -OutputPath artifacts/revit-build
+.\tools\bright-revit-installer\Build-BrightVisionInstaller.ps1 -BuildManifestPath artifacts/revit-build/build-manifest.json -ExpectedPackageVersion 1.15.7 -OutputPath artifacts/revit-setup
+```
+
+使用 `artifacts/revit-setup/Bright.Vision-Setup.exe` 验证全新安装和从 1.15.6 升级。安装器校验 14 个编译目标，归档一份共享 SCV 运行时，并将完整组件写入所选年份的插件目录。任一目标缺少转换组件会使打包失败。重建含此组件的桌面查看器请参阅[查看器构建说明](../bim-viewer/BUILDING.md)。
+
+## 历史版本的构建记录
+
 自有源码采用 Apache-2.0。编译引用需要开发者自行合法取得对应 Revit API 和 .NET reference assemblies；源码仓库不分发 Autodesk DLL、厂商安装程序或样例模型。
 
 当前目标为已独立发布的 **BV 1.8.0 开发预览／第三期第二批**，源码提交 `997b1c2df62f67452b0165485c202d24f7284093` 已通过 [实际 CI](https://github.com/queqideliang/bright-vision/actions/runs/40793987502)。本版 25 份源码／14 目标、后台测试与四年份 CLI 部署分别核对，但没有新 Revit SDK／窗口验证，不能继承旧 1.7 的 81 项断言。

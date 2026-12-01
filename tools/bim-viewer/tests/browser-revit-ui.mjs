@@ -7,7 +7,7 @@ import { chromium } from 'playwright';
 
 const require = createRequire(import.meta.url);
 const { resolveAssetPath, responseHeaders } = require('../electron/static-assets.cjs');
-const root = path.resolve('dist');
+const root = path.resolve(process.env.BIM_TEST_VIEWER_DIST || 'dist');
 const version = JSON.parse(await readFile('package.json', 'utf8')).version;
 const errors = [], outsideRequests = [];
 await mkdir('test-results', { recursive: true });
@@ -66,7 +66,7 @@ try {
   assert.equal(await web.page.locator('#brand-subtitle').textContent(), '模型查看 · 信息审核');
   await web.page.locator('#revit-button').click();
   await web.page.locator('#revit-dialog').waitFor({ state: 'visible' });
-  assert.match(await web.page.locator('#revit-version').textContent(), /1\.7\.0/);
+  assert.equal(await web.page.locator('#revit-version').isVisible(), false);
   assert.match(await web.page.locator('#revit-status').textContent(), /网页版不提供本地插件安装/);
   assert.match(await web.page.locator('#revit-optional').textContent(), /没有 Revit/);
   for (const id of ['revit-refresh', 'revit-install', 'revit-uninstall']) assert.equal(await web.page.locator(`#${id}`).isDisabled(), true);
@@ -128,6 +128,12 @@ try {
   assert.equal(await page.locator('#revit-install').isDisabled(), true);
   assert.equal(await page.locator('#revit-uninstall').isDisabled(), true);
   assert.equal(await page.locator('#revit-refresh').isEnabled(), true);
+  for (const code of ['current-user-required', 'user-context-mismatch']) {
+    await page.evaluate(({ state, code }) => window.__revitTest.emit({ ...state, status: 'deferred', code }), { state: ready, code });
+    assert.match(await page.locator('#revit-status').textContent(), /Windows account/i);
+    assert.doesNotMatch(await page.locator('#revit-status').textContent(), /Revit is running|close all Revit/i);
+    assert.equal(await page.locator('#revit-diagnostic').isVisible(), true);
+  }
   await page.evaluate(state => window.__revitTest.emit(state), ready);
   await page.locator('#revit-refresh').click();
   await page.waitForFunction(() => !document.getElementById('revit-refresh').disabled);

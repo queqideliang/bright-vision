@@ -2,9 +2,9 @@
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
     [Parameter(Mandatory = $true)][string]$BuildManifestPath,
-    [string]$OutputPath = (Join-Path $PSScriptRoot 'artifacts\BV-1.15.0'),
+    [string]$OutputPath = (Join-Path $PSScriptRoot 'artifacts\BV-1.15.7'),
     [string]$LegalDirectory,
-    [string]$ExpectedPackageVersion = '1.15.0',
+    [string]$ExpectedPackageVersion = '1.15.7',
     [switch]$AllowPartial
 )
 Set-StrictMode -Version Latest
@@ -46,6 +46,16 @@ if ($licenseHash -cne 'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417b
 if ([Text.Encoding]::UTF8.GetString($legalBytes['NOTICE']) -notmatch 'Copyright 2026 BRIGHT VISION') { throw 'NOTICE must retain the product copyright.' }
 $built = @($manifest.variants | Where-Object { $_.buildStatus -eq 'built' })
 if (!$built.Count) { throw 'No successfully built variants are available.' }
+$sharedConverter = $expectedVersion -ge [version]'1.15.7'
+if ($sharedConverter) {
+    foreach ($variant in $built) {
+        foreach ($name in $converterNames) {
+            if (@($variant.files | Where-Object name -ceq $name).Count -ne 1) {
+                throw "SCV is required for $($variant.id). Rebuild the exporter with -ScvConverterPath before packaging."
+            }
+        }
+    }
+}
 $years = @($built.year | Sort-Object -Unique)
 if (!$AllowPartial) {
     foreach ($year in 2015..2026) { if ([string]$year -notin $years) { throw "Missing a built Revit $year payload; refusing a full-range package." } }
@@ -55,6 +65,9 @@ if (!$PSCmdlet.ShouldProcess($output,'Build the source-based Bright.Vision Revit
 [void][IO.Directory]::CreateDirectory($output)
 $module = Join-Path $output 'module'
 [void][IO.Directory]::CreateDirectory($module)
+$converterDirectory = Join-Path $module 'payload\shared-scv'
+$sharedRecords = @{}
+if ($sharedConverter) { [void][IO.Directory]::CreateDirectory($converterDirectory) }
 $utf8 = New-Object Text.UTF8Encoding($false)
 foreach ($name in @('LICENSE','NOTICE')) { [IO.File]::WriteAllBytes((Join-Path $module $name), $legalBytes[$name]) }
 $variants = @()
@@ -93,18 +106,30 @@ foreach ($variant in $built) {
     $xml = '<?xml version="1.0" encoding="utf-8"?><RevitAddIns><AddIn Type="Application"><Name>BV</Name><Assembly>Bright.Vision.Revit.dll</Assembly><AddInId>6F12FA44-368B-4E47-9197-3DE316D5392A</AddInId><FullClassName>BrightVision.Revit.App</FullClassName><VendorId>BRVI</VendorId><VendorDescription>BRIGHT VISION</VendorDescription><AllowLoadIntoExistingSession>false</AllowLoadIntoExistingSession><AllowLoadingIntoExistingSession>false</AllowLoadingIntoExistingSession></AddIn></RevitAddIns>'
     [IO.File]::WriteAllText((Join-Path $directory 'Bright.Vision.addin'),$xml,$utf8)
     foreach ($name in @('LICENSE','NOTICE')) { [IO.File]::WriteAllBytes((Join-Path $directory ('Bright.Vision.'+$name)), $legalBytes[$name]) }
-    foreach ($name in $converterNames) {
-        if ($converterSources.ContainsKey($name)) { Copy-Item -LiteralPath $converterSources[$name] -Destination (Join-Path $directory $name) }
-    }
-    $payloadNames = @('Bright.Vision.Revit.dll','Bright.Vision.addin','Bright.Vision.LICENSE','Bright.Vision.NOTICE') + @($converterNames | Where-Object { $converterSources.ContainsKey($_) })
-    $files = $payloadNames | ForEach-Object {
+    $files = @('Bright.Vision.Revit.dll','Bright.Vision.addin','Bright.Vision.LICENSE','Bright.Vision.NOTICE') | ForEach-Object {
         $file=Join-Path $directory $_
         [ordered]@{ name=$_;size=(Get-Item -LiteralPath $file).Length;sha256=(Get-FileHash -LiteralPath $file).Hash.ToLowerInvariant() }
+    }
+    foreach ($record in $converterRecords) {
+        $name = [string]$record.name
+        if ($sharedConverter -and $sharedRecords.ContainsKey($name)) {
+            if ($sharedRecords[$name].sha256 -ne $record.sha256 -or $sharedRecords[$name].size -ne $record.size) {
+                throw "Conflicting SCV converter for ${id}: $name"
+            }
+        } else {
+            $targetDirectory = if ($sharedConverter) { $converterDirectory } else { $directory }
+            $targetFile = Join-Path $targetDirectory $name
+            Copy-Item -LiteralPath $converterSources[$name] -Destination $targetFile
+            if ((Get-FileHash -LiteralPath $targetFile).Hash -ne $record.sha256) { throw "Converter copy verification failed: $name" }
+            if ($sharedConverter) { $sharedRecords[$name] = $record }
+        }
+        $files += [ordered]@{ name=$name;size=[long]$record.size;sha256=$record.sha256.ToLowerInvariant() }
     }
     $variants += [ordered]@{ id=$id;year=[string]$variant.year;runtime=[string]$variant.runtime;files=@($files);hostVerification=$false;notes=@($variant.notes) }
 }
 $legalRecords = @('LICENSE','NOTICE') | ForEach-Object { $path=Join-Path $module $_; [ordered]@{name=$_;size=(Get-Item -LiteralPath $path).Length;sha256=(Get-FileHash -LiteralPath $path).Hash.ToLowerInvariant()} }
-$bundle = [ordered]@{ schemaVersion=2;packageId='BrightVision.RevitExporter';packageVersion=[string]$manifest.packageVersion;productName='BV / BRIGHT VISION';license='Apache-2.0';copyrightOwner='BRIGHT VISION';legalNotices=@($legalRecords);variants=$variants }
+$schemaVersion = if ($sharedConverter) { 3 } else { 2 }
+$bundle = [ordered]@{ schemaVersion=$schemaVersion;packageId='BrightVision.RevitExporter';packageVersion=[string]$manifest.packageVersion;productName='BV / BRIGHT VISION';license='Apache-2.0';copyrightOwner='BRIGHT VISION';legalNotices=@($legalRecords);variants=$variants }
 [IO.File]::WriteAllText((Join-Path $module 'bundle.json'),($bundle | ConvertTo-Json -Depth 12),$utf8)
 foreach ($name in @('Manage-BrightVisionPlugin.ps1','LegacyMigration.ps1','BridgeMigration.ps1','RevitHosts.ps1','Invoke-BrightVisionSetup.ps1','Collect-BrightVisionDiagnostics.ps1','README.md')) { Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination (Join-Path $module $name) }
 Copy-Item -LiteralPath $source -Destination (Join-Path $output 'exporter-build-manifest.json')
@@ -135,4 +160,5 @@ if (!(Test-Path -LiteralPath $brandHeader -PathType Leaf)) { throw 'Missing BRIG
 $arguments += '/resource:' + [IO.Path]::GetFullPath($brandHeader) + ',BrightVision.Brand.png'
 & $compiler @arguments
 if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe)) { throw 'Installer compilation failed.' }
+if ($sharedConverter -and (Get-Item -LiteralPath $exe).Length -gt 100MB) { throw 'Installer exceeds the 100 MiB limit supported by older update clients.' }
 [pscustomobject]@{ Installer=$exe;SHA256=(Get-FileHash -LiteralPath $exe).Hash;SupportedYears=$years;Variants=@($built.id);Installed=$false }
