@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedUtc": "2026-12-01T02:25:19.466Z",
+  "generatedUtc": "2026-12-01T02:29:12.259Z",
   "repository": "queqideliang/bright-vision",
   "releases": {
     "revit": "1.15.7",
@@ -1504,8 +1504,8 @@
     },
     {
       "path": "tools/bright-revit-exporter/USER_GUIDE.md",
-      "bytes": 20604,
-      "sha256": "633e501f1339a5f9e6b6c445527a4083ef36785fda52cc3476c3bede288d8910"
+      "bytes": 19808,
+      "sha256": "b1e94abd5c5297f3f471cf41d160864c1c2f5b83a5ebb619388839600dffc5bd"
     },
     {
       "path": "tools/bright-revit-exporter/UntexturedMaterialCache.cs",
