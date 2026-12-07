@@ -2,7 +2,7 @@
 
 BRIGHT VISION 是面向建筑与工程交付的开源社区 BIM 工具集，包含 **Revit 导出与计量插件（BV）** 与 **独立本地 BIM 查看器**。模型作者可在 Revit 中导出离线模型包（BV ZIP），接收方无需安装 Revit 即可在桌面端或浏览器查看三维模型、核对属性、筛选剖切、检查交付缺项及导出原始量表；查看器也可直接打开标准 IFC2x3 / IFC4 文件（不能直接读取 RVT 源文件）。
 
-- **在线公开工作台（免登录体验）**：[https://bim-ai.netlify.app/workbench](https://bim-ai.netlify.app/workbench) · [审核示例模型](https://bim-ai.netlify.app/workbench?demo=1&tool=review)
+- **在线工作台**　[打开自己的 IFC 或 BV ZIP](https://bim-ai.netlify.app/workbench) · [体验幼儿园和 Copilot](https://bim-ai.netlify.app/workbench?demo=kindergarten&tool=copilot) · [下载独立浏览器 Viewer](https://github.com/queqideliang/bright-vision/releases/tag/web-2026.12.07)
 - **完整产品说明与使用边界**：[产品说明书（公开版）](PRODUCT_GUIDE.md) · [Revit 插件功能指南](tools/bright-revit-exporter/USER_GUIDE.md)
 
 ## 最新版本下载

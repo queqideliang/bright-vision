@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedUtc": "2026-12-01T02:29:12.259Z",
+  "generatedUtc": "2026-12-07T05:01:18.082Z",
   "repository": "queqideliang/bright-vision",
   "releases": {
     "revit": "1.15.7",
@@ -2483,13 +2483,13 @@
     },
     {
       "path": "PRODUCT_GUIDE.md",
-      "bytes": 9608,
-      "sha256": "fe3df2e43da5751437a4a27156262090016f8c783794cb7999265d2779e0283f"
+      "bytes": 10445,
+      "sha256": "875e323439f0ac07a38a8d58e2e8e87458ab9b5a66d1396ab9e0382576e2be78"
     },
     {
       "path": "README.md",
-      "bytes": 7764,
-      "sha256": "62dc4f9efd81b9163b9dcc8225a7c7e556a801f171f23cadba435aabaf3c6dc7"
+      "bytes": 7860,
+      "sha256": "993f98f658cb2e444a836fbfcc9a1e0b6054ebfa0cda85c8310711e2f7ebb959"
     },
     {
       "path": "SECURITY.md",
