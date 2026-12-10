@@ -23,11 +23,11 @@ BRIGHT VISION 帮助 BIM 工程师把 Revit 模型转换成轻量离线模型包
 
 | 使用角色 | 当前可完成的工作 | 使用入口 |
 |---|---|---|
-| **模型作者（BIM 工程师）** | 在 Revit 内导出 BV ZIP，可同时生成 SCV。读取墙梁柱板原始参数量，管理计量层和施工段，导出数量报告，试算限定普通直墙的面积、体积和交接体积分配 | [Revit 插件 BV 1.15.7](https://github.com/queqideliang/bright-vision/releases/download/revit-v1.15.7/BV-1.15.7-Setup.exe) |
+| **模型作者（BIM 工程师）** | 在 Revit 内导出 BV ZIP，可同时生成 SCV。读取墙梁柱板原始参数量，管理计量层和施工段，导出数量报告，试算限定普通直墙的面积、体积和交接体积分配 | [独立 Revit 插件 BV 1.16.0 预发布](https://github.com/queqideliang/bright-vision/releases/download/revit-v1.16.0/BV-1.16.0-Setup.exe) |
 | **模型接收方（项目／施工／业主）** | 在桌面或浏览器打开 BV ZIP、IFC2x3 或 IFC4，筛选、查属性、剖切、两点测距、漫游与导出原始量 CSV。已有 BV ZIP 也可在桌面转为 SCV | [Windows 桌面查看器 0.10.1](https://github.com/queqideliang/bright-vision/releases/download/viewer-v0.10.1/Bright.Vision-0.10.1-Setup.exe) / [公开工作台](https://bim-ai.netlify.app/workbench) |
-| **BIM 审核人** | 使用内置交付参考模板或自定义属性规则检查缺项，点击定位有几何的构件，导出整改 CSV 与审核报告，并在改版后复查 | 桌面查看器 **0.10.1** / [在线审核演示](https://bim-ai.netlify.app/workbench?demo=1&tool=review) |
+| **BIM 审核人** | 使用内置交付参考模板或自定义属性规则检查缺项，点击定位有几何的构件，导出整改 CSV 与审核报告，并在改版后复查 | 桌面查看器 **0.10.1** / [在线审核演示](https://bim-ai.netlify.app/workbench?demo=kindergarten&tool=review) |
 
-两个 Windows 安装包都包含 BV 1.15.7 插件与离线 SCV 转换器。只在 Revit 内交付模型，选择独立插件（39.04 MB）。还需要桌面看模，选择查看器（149.78 MB），可在“Revit插件”中点击“安装 / 修复插件”。只接收模型的同事无需安装 Revit。安装包校验值见[插件发行页](https://github.com/queqideliang/bright-vision/releases/tag/revit-v1.15.7)和[查看器发行页](https://github.com/queqideliang/bright-vision/releases/tag/viewer-v0.10.1)。
+需要在 Revit 内交付模型或使用原生土建、机电工程量表及 PDF 时，选择独立插件 1.16.0 预发布（39.26 MB）。Windows 桌面查看器 0.10.1（149.78 MB）内置已冻结的 1.15.7 组件，可在“Revit插件”中安装或修复。只接收模型的同事无需安装 Revit。附件与校验值见[独立插件发行页](https://github.com/queqideliang/bright-vision/releases/tag/revit-v1.16.0)和[桌面查看器发行页](https://github.com/queqideliang/bright-vision/releases/tag/viewer-v0.10.1)。
 
 ## 二、Revit 模型导出与桌面看模
 
