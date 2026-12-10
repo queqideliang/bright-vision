@@ -79,7 +79,7 @@ export function textureTransform(raw: Record<string, unknown>, prefix: string): 
 /** IDs and display names do not change the appearance and need not create draw calls. */
 export function materialSignature(raw: Record<string, unknown>): string {
   return JSON.stringify([
-    raw.color ?? null, raw.opacity ?? 1, raw.specular ?? null,
+    raw.fallbackCategory ?? null, raw.color ?? null, raw.opacity ?? 1, raw.specular ?? null,
     raw.shininess ?? null, raw.emissive ?? null, raw.emissiveIntensity ?? null,
     raw.map ?? null, raw.mapScaleX ?? 1, raw.mapScaleY ?? 1,
     raw.mapOffsetX ?? 0, raw.mapOffsetY ?? 0, raw.mapWAngle ?? 0,

@@ -1,11 +1,12 @@
 import type { BimComponent } from './model.ts';
-import { createQuantityIndex, quantityCsv, QUANTITY_KEYS } from './quantities.ts';
-import type { QuantityIndex, QuantityRow, QuantityMode } from './quantities.ts';
+import { createQuantityIndex, indexIfcFields, ifcFieldTotal, ifcFieldCsv, quantityCsv, QUANTITY_KEYS, spreadsheetText } from './quantities.ts';
+import type { IfcQuantityField, QuantityIndex, QuantityRow, QuantityMode } from './quantities.ts';
 import { getLanguage, locale, tr } from './i18n.ts';
 import './quantity-ui.css';
 
 export interface QuantityContext {
   modelName: string;
+  ifcSource?: boolean;
   quantitySnapshotsExported?: boolean;
   all: readonly BimComponent[];
   filtered: readonly BimComponent[];
@@ -33,7 +34,10 @@ export class QuantityPanel {
   private readonly notify: (message: string) => void;
   private readonly scope: HTMLSelectElement;
   private readonly mode: HTMLSelectElement;
+  private readonly fieldSelect: HTMLSelectElement;
+  private ifcFields = new Map<string, IfcQuantityField>();
   private readonly exportButton: HTMLButtonElement;
+  private readonly copyButton: HTMLButtonElement;
   private readonly previous: HTMLButtonElement;
   private readonly next: HTMLButtonElement;
   private rows: QuantityRow[] = [];
@@ -57,16 +61,21 @@ export class QuantityPanel {
         <label class="tool-field"><span id="quantity-mode-label"></span><select id="quantity-mode"><option value="component"></option><option value="category"></option><option value="level"></option></select></label>
         <button id="quantity-export" class="primary" type="button"></button>
       </div>
+      <label id="quantity-ifc-label" class="tool-field" hidden><span id="quantity-ifc-caption"></span><select id="quantity-ifc-field"></select></label>
       <p id="quantity-range" class="tool-note"></p>
       <div id="quantity-totals" class="quantity-totals" aria-live="polite"></div>
       <p id="quantity-coverage" class="tool-note"></p>
       <p id="quantity-missing" class="quantity-message" hidden></p>
       <div class="quantity-table-scroll" tabindex="0"><table class="quantity-table"><thead id="quantity-head"></thead><tbody id="quantity-body"></tbody></table></div>
-      <div class="quantity-pages"><button id="quantity-previous" class="quiet" type="button"></button><span id="quantity-page" role="status"></span><button id="quantity-next" class="quiet" type="button"></button></div>
+      <div class="quantity-pages"><button id="quantity-previous" class="quiet" type="button"></button><span id="quantity-page" role="status"></span><button id="quantity-next" class="quiet" type="button"></button><button id="quantity-copy" class="quiet" type="button" disabled></button></div>
       <p id="quantity-source" class="tool-note"></p>`;
     this.scope = this.find('quantity-scope');
     this.mode = this.find('quantity-mode');
+    this.fieldSelect = this.find('quantity-ifc-field');
+    this.fieldSelect.onchange = () => { this.page = 0; this.refresh(); };
     this.exportButton = this.find('quantity-export');
+    this.copyButton = this.find('quantity-copy');
+    this.copyButton.onclick = () => this.copyPage();
     this.previous = this.find('quantity-previous');
     this.next = this.find('quantity-next');
     this.scope.onchange = this.mode.onchange = () => { this.page = 0; this.refresh(); };
@@ -95,6 +104,12 @@ export class QuantityPanel {
     const mode = this.mode.value as QuantityMode;
     if (context.all !== this.cachedModel) {
       this.index = createQuantityIndex(context.all);
+      this.ifcFields = context.ifcSource ? indexIfcFields(context.all) : new Map();
+      this.fieldSelect.replaceChildren(new Option('', ''));
+      for (const [id, { definition: q }] of this.ifcFields) {
+        const method = q.measurementMethod ? ' · ' + q.measurementMethod : '';
+        this.fieldSelect.add(new Option(q.group + '.' + q.name + ' (' + units[q.metric] + ')' + method, id));
+      }
       this.cachedModel = context.all;
       this.cachedComponents = null;
     }
@@ -108,16 +123,21 @@ export class QuantityPanel {
     }
     this.find('quantity-scope-label').textContent = tr('量表范围');
     this.find('quantity-mode-label').textContent = tr('分组方式');
+    this.find('quantity-ifc-label').hidden = !context.ifcSource;
+    this.find('quantity-ifc-caption').textContent = tr('IFC 数量字段');
+    this.fieldSelect.options[0]!.textContent = tr('构件计数');
     this.scope.options[0]!.textContent = tr('当前筛选');
     this.scope.options[1]!.textContent = tr('当前选择');
     this.mode.options[0]!.textContent = tr('按构件');
     this.mode.options[1]!.textContent = tr('按类别');
     this.mode.options[2]!.textContent = tr('按楼层');
     this.exportButton.textContent = tr('导出 CSV');
+    this.copyButton.textContent = tr('复制本页');
     this.previous.textContent = tr('上一页');
     this.next.textContent = tr('下一页');
     this.root.setAttribute('aria-busy', String(context.filtering));
     this.exportButton.disabled = !this.rows.length || context.filtering;
+    this.copyButton.disabled = this.exportButton.disabled;
     this.find('quantity-range').textContent = context.filtering ? tr('正在更新筛选结果，请稍候…')
       : tr('范围：{0}。显示操作不裁剪计量几何；“当前选择”随选中对象变化。', { '0': this.scopeLabel(context) });
     const summary = this.summary!;
@@ -127,25 +147,32 @@ export class QuantityPanel {
     });
     const totals = this.find('quantity-totals');
     totals.replaceChildren();
-    for (const key of QUANTITY_KEYS) {
-      const metric = summary.metrics[key];
+    const field = this.ifcFields.get(this.fieldSelect.value);
+    for (const key of field ? [field.definition.metric] : QUANTITY_KEYS) {
+      const metric = field ? ifcFieldTotal(field, summary.componentIds) : summary.metrics[key];
       const block = text('div', '', 'quantity-total');
       block.dataset.metric = key;
-      block.append(text('span', `${tr(labels[key])} (${units[key]})`),
+      block.append(text('span', `${field?.definition.name ?? tr(labels[key])} (${units[key]})`),
         text('strong', this.value(metric.value), 'quantity-total-value'),
         text('small', tr('有效 {0} / {1}', { '0': metric.available, '1': summary.count })));
-      block.title = this.metricStatus(metric);
+      block.title = this.metricStatus(metric, !!field);
       totals.append(block);
     }
     const notice = this.find('quantity-missing');
     const noSnapshots = components.length > 0 && components.every(component => !component.quantitySnapshot && !component.quantityIssue);
     const omitted = context.quantitySnapshotsExported === false && noSnapshots;
-    this.find('quantity-source').textContent = omitted
+    this.find('quantity-source').textContent = context.ifcSource
+      ? (field ? 'IFC · ' + field.definition.group + '.' + field.definition.name : tr('来源：IFC 构件记录。当前量表统计对象数，点击名称可定位构件。'))
+      : omitted
       ? tr('来源：模型构件记录。点击名称定位构件。')
       : tr('来源：Revit 实例参数，采用其原始计量口径；本表不计算地区规则扣减。点击名称定位构件。');
     const anyMissing = QUANTITY_KEYS.some(key => summary.metrics[key].available < summary.count || summary.metrics[key].overflow);
     notice.hidden = !components.length || !anyMissing;
-    if (omitted) {
+    if (context.ifcSource) {
+      notice.hidden = !components.length;
+      notice.textContent = field ? tr('仅合计所选实例数量字段中单位可换算的有效值；未知或缺失值不计入合计，未使用几何推算。')
+        : this.ifcFields.size ? tr('当前统计构件数。选择 IFC 数量字段可查看原始值、单位及合计。') : tr('此模型未读取到可选的实例长度、面积或体积字段；其余数量请查看属性。');
+    } else if (omitted) {
       notice.textContent = tr('此次导出未包含工程量，当前仅统计构件数。需要工程量时，请在 Revit 导出设置中勾选“导出完整工程属性与工程量（高级）”，再重新导出。');
     } else if (noSnapshots && context.quantitySnapshotsExported === undefined) {
       notice.textContent = tr('此模型包没有计量快照，当前仅统计对象数。请用 BV 1.4.0 或更新插件重新导出；缺失量不会按零计算。');
@@ -156,12 +183,14 @@ export class QuantityPanel {
   }
 
   private value(value: number | null): string {
+    if (value !== null && value !== 0 && Math.abs(value) < 0.000001) return value.toExponential();
     return value === null ? '—' : value.toLocaleString(locale(), { maximumFractionDigits: 6 });
   }
 
-  private metricStatus(metric: QuantityRow['metrics']['length']): string {
+  private metricStatus(metric: QuantityRow['metrics']['length'], ifcField: boolean): string {
     if (metric.overflow) return tr('数值合计超出可表示范围，请缩小筛选范围。');
-    return tr('有效 {0} · 缺失 {1} · 无效 {2} · 读取失败 {3}', {
+    const message = ifcField ? '有效 {0} · 缺失 {1} · 无效 {2} · 单位不可换算 {3}' : '有效 {0} · 缺失 {1} · 无效 {2} · 读取失败 {3}';
+    return tr(message, {
       '0': metric.available, '1': metric.missing, '2': metric.invalid, '3': metric.unavailable,
     });
   }
@@ -173,9 +202,13 @@ export class QuantityPanel {
     for (const label of ['构件 / 分组', '类别', '楼层', '计量对象']) {
       const th = text('th', tr(label)); th.setAttribute('scope', 'col'); header.append(th);
     }
-    for (const key of QUANTITY_KEYS) {
-      const th = text('th', `${tr(labels[key])} (${units[key]})`); th.setAttribute('scope', 'col'); header.append(th);
+    const field = this.ifcFields.get(this.fieldSelect.value);
+    for (const key of field ? [field.definition.metric] : QUANTITY_KEYS) {
+      const th = text('th', `${field?.definition.name ?? tr(labels[key])} (${units[key]})`); th.setAttribute('scope', 'col'); header.append(th);
     }
+    if (field) header.append(text('th', tr('有效 / 构件数')));
+    const showRaw = field && this.mode.value === 'component';
+    if (showRaw) header.append(text('th', tr('原始值')), text('th', tr('原始单位')));
     this.find('quantity-head').replaceChildren(header);
     const body = this.find('quantity-body');
     body.replaceChildren();
@@ -190,18 +223,24 @@ export class QuantityPanel {
       nameCell.append(button);
       if (row.duplicateSources) nameCell.append(text('small', tr('已合并 {0} 条重复记录', { '0': row.duplicateSources }), 'quantity-duplicate'));
       line.append(nameCell, text('td', row.category), text('td', row.level), text('td', row.count.toLocaleString(locale())));
-      for (const key of QUANTITY_KEYS) {
-        const cell = text('td', this.value(row.metrics[key].value), 'quantity-number');
+      for (const key of field ? [field.definition.metric] : QUANTITY_KEYS) {
+        const total = field ? ifcFieldTotal(field, row.componentIds) : row.metrics[key];
+        const cell = text('td', this.value(total.value), 'quantity-number');
         cell.dataset.metric = key;
-        cell.title = this.metricStatus(row.metrics[key]);
+        cell.title = this.metricStatus(total, !!field);
         line.append(cell);
+        if (field) line.append(text('td', total.available + ' / ' + row.count));
+      }
+      if (showRaw) {
+        const raw = field.values.get(row.componentIds[0]!);
+        line.append(text('td', String(raw?.rawValue ?? '—')), text('td', raw?.sourceUnit ?? '—'));
       }
       body.append(line);
     }
     if (!this.rows.length) {
       const row = document.createElement('tr');
       const empty = text('td', tr(this.scope.value === 'selection' ? '请先选择要统计的构件。' : '当前筛选没有构件。')) as HTMLTableCellElement;
-      empty.colSpan = 7; empty.className = 'quantity-empty'; row.append(empty); body.append(row);
+      empty.colSpan = header.cells.length; empty.className = 'quantity-empty'; row.append(empty); body.append(row);
     }
     this.previous.disabled = this.page === 0;
     this.next.disabled = this.page >= pages - 1;
@@ -210,14 +249,34 @@ export class QuantityPanel {
     });
   }
 
+  private async copyPage(): Promise<void> {
+    if (!this.rows.length || this.getContext().filtering) return;
+    // Use the visible page and its translated headers, units and missing-value markers.
+    const table = this.root.querySelector<HTMLTableElement>('.quantity-table')!;
+    const lines = Array.from(table.rows, row => Array.from(row.cells, cell => {
+      const label = cell.querySelector('button')?.textContent ?? cell.textContent ?? '';
+      const value = spreadsheetText(label);
+      const singleLine = value.replace(/[\r\n\t]+/g, ' ');
+      return singleLine.includes('"') ? `"${singleLine.replaceAll('"', '""')}"` : singleLine;
+    }).join('\t'));
+    try {
+      await navigator.clipboard.writeText(lines.join('\r\n'));
+      this.notify(tr('已复制本页 {0} 行，可粘贴到电子表格。', { '0': lines.length - 1 }));
+    } catch {
+      this.notify(tr('浏览器未允许复制。可选择表格后手动复制，或导出 CSV。'));
+    }
+  }
+
   private download(): void {
     const context = this.getContext();
     if (context.filtering) return;
     this.refresh();
     if (!this.rows.length) return;
     try {
-      const csv = quantityCsv(this.rows, { language: getLanguage(), modelName: context.modelName,
-        scope: this.scopeLabel(context), mode: this.mode.value as QuantityMode, quantitySnapshotsExported: context.quantitySnapshotsExported });
+      const exportContext = { language: getLanguage(), modelName: context.modelName,
+        scope: this.scopeLabel(context), mode: this.mode.value as QuantityMode, quantitySnapshotsExported: context.quantitySnapshotsExported, ifcSource: context.ifcSource };
+      const field = this.ifcFields.get(this.fieldSelect.value);
+      const csv = field ? ifcFieldCsv(this.rows, this.summary!, field, exportContext) : quantityCsv(this.rows, exportContext);
       const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
       const link = document.createElement('a');
       const name = context.modelName.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').slice(0, 100) || 'model';
@@ -230,6 +289,8 @@ export class QuantityPanel {
   }
 
   clear(): void {
+    this.ifcFields.clear();
+    this.copyButton.disabled = true;
     this.rows = []; this.summary = null; this.cachedComponents = null; this.cachedModel = null; this.index = null; this.page = 0;
     for (const id of ['quantity-body', 'quantity-totals']) this.find(id).replaceChildren();
   }

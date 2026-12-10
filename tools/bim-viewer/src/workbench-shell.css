@@ -184,3 +184,5 @@ button.primary:hover:not(:disabled) { background: #08665e; }
   .workspace .tools-panel { width: min(420px, calc(100% - 12px)); max-width: calc(100% - 12px); right: 6px; }
   .app-footer #company-attribution { display: none; }
 }
+
+

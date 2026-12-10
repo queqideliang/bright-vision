@@ -51,7 +51,7 @@ export function navigationDisplacement(options: {
   if (mode === 'fly') result.z += up;
   if (result.lengthSq() > 1) result.normalize();
   // A stalled/hidden frame must not teleport a user through geometry on resume.
-  return result.multiplyScalar(speedMetersPerSecond * unitsPerMeter * Math.min(seconds, 0.05) * (fast ? 3 : 1));
+  return result.multiplyScalar(speedMetersPerSecond * unitsPerMeter * (seconds > 0.25 ? 0.05 : seconds) * (fast ? 3 : 1));
 }
 
 export function isWalkableSurface(normal: Vector3): boolean {

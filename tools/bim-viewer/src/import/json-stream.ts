@@ -8,6 +8,9 @@ export async function* jsonRecords(chunks: AsyncIterable<Uint8Array>, array: boo
   if (!Number.isSafeInteger(maxRecordCharacters) || maxRecordCharacters < 1 || maxRecordCharacters > 64 * 1024 * 1024
     || !Number.isSafeInteger(maxDepth) || maxDepth < 1 || maxDepth > 32) throw new Error('JSON 记录限制无效。');
   const decoder = new TextDecoder('utf-8', { fatal: true });
+  // Inside a nested value, numeric mesh coordinates and their commas cannot
+  // end the top-level record. JSON.parse still validates every number and separator.
+  const numericRun = /[0-9eE+,.\s-]+/y;
   let started = false; let ended = false; let quoted = false; let escaped = false;
   let depth = 0; let record = ''; let index = 0; let afterComma = false;
   let activeStarted: number | undefined;
@@ -50,6 +53,12 @@ export async function* jsonRecords(chunks: AsyncIterable<Uint8Array>, array: boo
           if (escaped) escaped = false;
           else if (c === '\\') escaped = true;
           else if (c === '"') quoted = false;
+          continue;
+        }
+        if (depth > 0 && (c >= '0' && c <= '9' || c === '-')) {
+          numericRun.lastIndex = i;
+          numericRun.test(text);
+          i = numericRun.lastIndex - 1;
           continue;
         }
         if (c === '"') quoted = true;

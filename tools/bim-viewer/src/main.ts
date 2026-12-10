@@ -9,6 +9,7 @@ import type { ModelCapacitySelection } from './capacity-ui.ts';
 import { brand, brandPresentation } from './brand.ts';
 import { createDemoModel } from './demo.ts';
 import type { BimComponent, BimModel, PropertyGroups } from './model.ts';
+import { finishGeometryPreview } from './staged-model.ts';
 import { ModelViewer } from './viewer/model-viewer.ts';
 import type { ArchiveChoice } from './import/packages.ts';
 import type { ArchiveReference } from './desktop.d.ts';
@@ -53,6 +54,7 @@ app.innerHTML = `
     <div class="brand"><span class="brand-mark" aria-hidden="true"><img src="${new URL('./assets/brand-symbol.svg', import.meta.url).href}" alt="" /></span><div><h1 id="brand-name"></h1><span id="brand-subtitle"></span></div></div>
     <div class="header-right">
       <span class="privacy"><i></i>文件在本机处理</span>
+      <button id="diff-tool" class="quiet" aria-haspopup="dialog">版本对比</button>
       <button id="language-toggle" class="quiet" title="切换界面语言" aria-label="切换界面语言">English</button>
       <div class="utility-wrap"><button id="utility-toggle" class="quiet" aria-expanded="false" aria-controls="workspace-utilities">更多${icon('chevron')}</button>
         <div id="workspace-utilities"><button id="update-button" class="quiet">更新</button><button id="capacity-button" class="quiet">容量设置</button><button id="help-button" class="quiet">使用说明</button></div>
@@ -95,17 +97,17 @@ app.innerHTML = `
       </div>
       <section id="tools-panel" class="tools-panel" aria-label="模型工具" hidden>
         <div class="tools-heading"><h2 id="tools-title">模型工具</h2><button id="tools-close" class="icon-button" aria-label="关闭模型工具">${icon('close')}</button></div>
-        <div id="section-controls" class="tool-content" hidden><p>用六个边界控制查看范围，或围绕选中构件剖切。</p><div class="tool-actions"><button id="section-selection" class="quiet">剖切所选</button><button id="section-all" class="quiet">剖切全部</button><button id="section-clear" class="quiet">关闭剖切</button></div><label class="tool-field">选中构件边距<input id="section-padding" type="number" min="0" value="0" step="any" /></label><div class="section-coordinates"><span></span><span>最小值</span><span>最大值</span>${['X', 'Y', 'Z'].map(axis => `<label>${axis}</label><input id="section-min-${axis.toLowerCase()}" aria-label="${axis} 最小值" type="number" step="any" /><input id="section-max-${axis.toLowerCase()}" aria-label="${axis} 最大值" type="number" step="any" />`).join('')}</div><button id="section-apply" class="primary">应用剖切范围</button><p id="section-status" class="tool-note">尚未启用剖切；坐标使用模型原始单位。</p></div>
-        <div id="measurement-controls" class="tool-content" hidden><p>开启后依次点击模型表面的两个点，计算直线距离。</p><div class="tool-actions"><button id="measurement-start" class="quiet">开始测量</button><button id="measurement-stop" class="quiet">结束拾点</button><button id="measurement-clear" class="quiet">清除测量</button></div><label class="tool-field">模型长度单位<select id="source-unit"><option value="unknown">未知，保留模型单位</option><option value="m">米（m）</option><option value="mm">毫米（mm）</option><option value="ft">英尺（ft）</option></select></label><label class="tool-field">显示单位<select id="measurement-unit"><option value="model">模型单位</option><option value="m">米（m）</option><option value="mm">毫米（mm）</option><option value="ft">英尺（ft）</option></select></label><output id="measurement-result" class="measurement-result">尚未测量</output><p id="measurement-note" class="tool-note">旧模型包未声明单位时，请核对源模型后指定。当前是表面两点直线距离，不含顶点或边吸附。</p></div>
-        <div id="views-controls" class="tool-content" hidden><p>保存相机、选择、显示和剖切状态，视点保存在本机。</p><label class="tool-field">视点名称<input id="viewpoint-name" maxlength="80" placeholder="例如：二层设备检查" /></label><button id="viewpoint-save" class="primary">保存当前视点</button><label class="tool-field">已保存视点<select id="viewpoint-select" size="5" aria-label="已保存视点"></select></label><div class="tool-actions"><button id="viewpoint-restore" class="quiet">恢复视点</button><button id="viewpoint-delete" class="quiet">删除视点</button></div><p id="viewpoint-note" class="tool-note">同一模型重新打开后可恢复；关闭程序不会删除保存的视点。</p></div>
+        <div id="section-controls" class="tool-content" hidden><p>选择剖切方向，拖动边界或输入模型坐标。</p><div class="tool-actions"><button id="section-selection" class="quiet">剖切所选</button><button id="section-all" class="quiet">剖切全部</button><button id="section-clear" class="quiet">关闭剖切</button></div><label class="tool-field">选中构件边距<input id="section-padding" type="number" min="0" value="0" step="any" /></label><label class="tool-field">剖切方式<select id="section-mode"><option value="box">六面盒</option><option value="x">X</option><option value="y">Y</option><option value="z">Z</option></select></label><label><input id="section-invert" type="checkbox">反向剖切</label><div id="section-sliders"></div><div class="section-coordinates"><span></span><span>最小值</span><span>最大值</span>${['X', 'Y', 'Z'].map(axis => `<label>${axis}</label><input id="section-min-${axis.toLowerCase()}" aria-label="${axis} 最小值" type="number" step="any" /><input id="section-max-${axis.toLowerCase()}" aria-label="${axis} 最大值" type="number" step="any" />`).join('')}</div><button id="section-apply" class="primary">应用剖切范围</button><p id="section-status" class="tool-note">尚未启用剖切；坐标使用模型原始单位。</p></div>
+        <div id="measurement-controls" class="tool-content" hidden><p>依次拾取两个点测距，或拾取三个点测量中间点的夹角。</p><div class="tool-actions"><select aria-label="Measurement" id="measurement-kind"><option value="distance">距离与分量</option><option value="angle">三点夹角</option></select><select aria-label="Snap" id="measurement-snap"><option value="surface">表面</option><option value="vertex">端点</option><option value="edge">边线</option></select><button id="measurement-start" class="quiet">开始测量</button><button id="measurement-stop" class="quiet">结束拾点</button><button id="measurement-clear" class="quiet">清除测量</button></div><label class="tool-field">模型长度单位<select id="source-unit"><option value="unknown">未知，保留模型单位</option><option value="m">米（m）</option><option value="mm">毫米（mm）</option><option value="ft">英尺（ft）</option></select></label><label class="tool-field">显示单位<select id="measurement-unit"><option value="model">模型单位</option><option value="m">米（m）</option><option value="mm">毫米（mm）</option><option value="ft">英尺（ft）</option></select></label><output id="measurement-result" class="measurement-result">尚未测量</output><p id="measurement-note" class="tool-note">旧模型包未声明单位时，请核对源模型后指定。当前是表面两点直线距离，不含顶点或边吸附。</p></div>
+        <div id="views-controls" class="tool-content" hidden><label class="tool-field">显示模式<select id="display-mode"><option value="engineering">工程模式</option><option value="presentation">展示模式</option></select></label><label id="ifc-category-field" hidden><input id="ifc-category" type="checkbox">缺少源外观时按类别着色</label><div id="display-options" hidden><label class="tool-field">画质<select id="display-quality"><option value="low">低</option><option value="medium" selected>中</option><option value="high">高</option></select></label><label><input type="checkbox" id="display-shadows">实时阴影</label><label><input type="checkbox" id="display-ao">环境光遮蔽</label></div><p>保存相机、选择、显示和剖切状态，视点保存在本机。</p><label class="tool-field">视点名称<input id="viewpoint-name" maxlength="80" placeholder="例如：二层设备检查" /></label><button id="viewpoint-save" class="primary">保存当前视点</button><label class="tool-field">已保存视点<select id="viewpoint-select" size="5" aria-label="已保存视点"></select></label><div class="tool-actions"><button id="viewpoint-restore" class="quiet">恢复视点</button><button id="viewpoint-delete" class="quiet">删除视点</button></div><p id="viewpoint-note" class="tool-note">同一模型重新打开后可恢复；关闭程序不会删除保存的视点。</p></div>
         <div id="audit-controls" class="tool-content" hidden><p id="audit-summary">统计当前筛选结果。点击类别筛选，点击构件定位。</p><h3>按类别统计</h3><div id="category-summary" class="category-summary"></div><h3>三角面最多的构件</h3><div id="heavy-components" class="heavy-components"></div><p class="tool-note">面数按导出几何及实例累计，可辅助寻找高开销构件，不等同于工程量。信息检查请打开“模型审核”；碰撞检测和模型版本对比尚未提供。</p></div>
         <div id="review-controls" class="tool-content" hidden></div>
         <div id="quantity-controls" class="tool-content" hidden></div>
         <div id="navigation-controls" class="tool-content" hidden>
           <p>人物漫游采用第三人称跟随视角；飞行可自由查看模型。</p>
-          <label class="tool-field">导航模式<select id="navigation-mode"><option value="orbit">旋转查看</option><option value="walk">人物漫游</option><option value="fly">自由飞行</option></select></label>
+          <label class="tool-field">导航模式<select id="navigation-mode"><option value="orbit">旋转查看</option><option value="walk">第一人称步行</option><option value="third">第三人称步行</option><option value="fly">自由飞行</option></select></label>
           <label class="tool-field">模型长度单位<select id="navigation-unit"><option value="unknown">未知，请先核对</option><option value="m">米（m）</option><option value="mm">毫米（mm）</option><option value="ft">英尺（ft）</option></select></label>
-          <div class="navigation-settings"><label class="tool-field">移动速度（m/s）<input id="navigation-speed" type="number" min="0.1" max="10" step="0.1" value="1.4" /></label><label class="tool-field">人物眼高（m）<input id="navigation-height" type="number" min="0.8" max="2.2" step="0.05" value="1.7" /></label></div>
+          <div class="navigation-settings"><label class="tool-field">移动速度（m/s）<input id="navigation-speed" type="number" min="0.1" max="10" step="0.1" value="1.4" /></label><label class="tool-field">步行眼高（m）<input id="navigation-height" type="number" min="0.8" max="2.2" step="0.05" value="1.7" /></label></div>
           <div class="tool-actions"><button id="navigation-place" class="quiet">重新放置人物</button><button id="navigation-exit" class="quiet">退出导航</button></div>
           <p id="navigation-status" class="navigation-status" role="status">打开模型后可使用人物漫游和飞行。</p>
           <p class="tool-note">WASD 移动，右键拖动环看，Shift 加速；飞行时 Q/E 升降。点击三维窗口后启用键盘，Esc 返回旋转查看。</p>
@@ -135,7 +137,7 @@ const vimHelp = document.createElement('section');
 vimHelp.innerHTML = '<h3>导出 VIM</h3><p>打开模型 ZIP 后，点击“导出 VIM”，核对源模型长度单位，再依次点击“生成 VIM 文件”和“保存 VIM 文件”。单位未知时必须先明确选择。转换在本机完成，原 ZIP 保持不变。</p><p>导出全部已加载快照，不随筛选、隐藏和剖切变化，也不会补回完整 RVT 或缺失数量。单个输出上限为 512 MiB；保留原始数据和转换过程会增加内存占用，较大模型请缩小 Revit 导出视图。</p>';
 $('help-dialog').querySelector('.help-content')!.append(vimHelp);
 const navigationHelp = document.createElement('section');
-navigationHelp.innerHTML = '<h3>人物漫游与飞行</h3><p>打开“漫游与飞行”，核对模型长度单位。选择“人物漫游”后点击模型地面放置人物；WASD 行走，右键环看，Shift 加速。选择“自由飞行”后点击三维窗口启用，Q/E 升降；Esc 返回旋转查看。</p><h3>本地模型助手</h3><p>打开“模型助手”，可查询模型概览、类别数量、楼层分布、所选属性、缺失项和原始量，也可输入“查找：关键词”或“缺少参数：参数名”。结果附构件定位依据；切换模型或查询范围后请重新查询。此版本使用本地有限规则查询，模型数据不上传。</p>';
+navigationHelp.innerHTML = '<h3>第一人称步行与飞行</h3><p>打开“漫游与飞行”，核对模型长度单位。选择“第一人称步行”后点击模型地面放置人物；WASD 行走，拖动环看，Shift 加速。选择“自由飞行”后点击三维窗口启用，Q/E 升降；Esc 返回旋转查看。</p><h3>本地模型助手</h3><p>打开“模型助手”，可查询模型概览、类别数量、楼层分布、所选属性、缺失项和原始量，也可输入“查找：关键词”或“缺少参数：参数名”。结果附构件定位依据；切换模型或查询范围后请重新查询。此版本使用本地有限规则查询，模型数据不上传。</p>';
 $('help-dialog').querySelector('.help-content')!.append(navigationHelp);
 const companyHelp = document.createElement('section');
 companyHelp.id = 'company-information';
@@ -205,6 +207,9 @@ let selectedId: string | null = null;
 let componentMap = new Map<string, number>();
 let viewer: ModelViewer;
 let worker: Worker | null = null;
+let geometryPreview: BimModel | null = null;
+let engineeringPending = false;
+let priorityProperty: { reference: string; groups?: PropertyGroups } | null = null;
 let loadId = 0;
 let openTimings: ModelOpenTiming | null = null;
 let loading = false;
@@ -252,8 +257,10 @@ const reviewPanel = new ReviewPanel($('review-controls'), {
 });
 const vimExport = new VimExportUI($<HTMLButtonElement>('vim-export-button'), () => loading ? null : exportModel);
 const formatExport = new FormatExportUI($<HTMLButtonElement>('format-export-button'), () => loading ? null : exportModel);
+let currentLocalFile: File | null = null;
 const quantityPanel = new QuantityPanel($('quantity-controls'), () => ({
     modelName: model?.name ?? '', all: model?.components ?? [], filtered: allFiltered,
+    ifcSource: model?.source?.format === 'IFC',
     quantitySnapshotsExported: model?.source?.exportOptions?.quantitySnapshot,
     selected: [...selectedIds].map(componentForId).filter((component): component is BimComponent => !!component),
     filterDescription: [
@@ -276,13 +283,14 @@ const assistantPanel = new AssistantPanel($('assistant-controls'), {
     getLanguage,
 });
 function refreshAssistant() { assistantPanel.refresh(); }
+let thirdPersonWalk = false;
 function refreshNavigation() {
     if (!viewer || viewerUnavailable) return;
     const state = viewer.getNavigationState();
     const viewport = $('viewport');
     Object.assign(viewport.dataset, { navigationMode: state.mode, navigationActive: String(state.active),
         navigationNeedsGroundPlacement: String(state.needsGroundPlacement), navigationAvatarVisible: String(state.avatarVisible) });
-    $<HTMLSelectElement>('navigation-mode').value = state.mode;
+    $<HTMLSelectElement>('navigation-mode').value = state.mode === 'walk' && thirdPersonWalk ? 'third' : state.mode;
     $<HTMLSelectElement>('navigation-unit').value = state.unit;
     $<HTMLInputElement>('navigation-speed').value = String(state.speedMetersPerSecond);
     $<HTMLInputElement>('navigation-height').value = String(state.eyeHeightMeters);
@@ -290,17 +298,17 @@ function refreshNavigation() {
     $<HTMLButtonElement>('navigation-place').disabled = state.mode !== 'walk';
     $<HTMLSelectElement>('navigation-mode').disabled = !model || loading;
     let message: string;
-    if (!model || state.reason === 'no-model') message = tr('打开模型后可使用人物漫游和飞行。');
+    if (!model || state.reason === 'no-model') message = tr('打开模型后可使用第一人称步行和飞行。');
     else if (state.reason === 'unknown-unit') message = tr('请先核对并指定模型长度单位，再进入导航。');
-    else if (state.mode === 'orbit') message = tr('旋转查看模式。可选择人物漫游或自由飞行。');
-    else if (state.needsGroundPlacement) message = tr('请在三维窗口点击可见地面，放置人物起点。');
+    else if (state.mode === 'orbit') message = tr('旋转查看模式。可选择第一人称步行或自由飞行。');
+    else if (state.needsGroundPlacement) message = tr('请在三维窗口点击可见地面，设置步行起点。');
     else if (state.groundStatus === 'blocked') message = tr('前方表面或障碍未通过当前检测，本次移动已停止。');
     else if (!state.active) message = tr('点击三维窗口以启用移动；输入框和面板中不会行走。');
-    else message = state.mode === 'walk' ? tr('人物漫游中 · WASD 移动 · 右键环看 · Esc 退出') : tr('自由飞行中 · WASD 移动 · Q/E 升降 · Esc 退出');
+    else message = state.mode === 'walk' ? tr(thirdPersonWalk ? '第三人称步行 · WASD 移动 · Esc 退出' : '第一人称步行中 · WASD 移动 · 拖动环看 · Esc 退出') : tr('自由飞行中 · WASD 移动 · Q/E 升降 · Esc 退出');
     $('navigation-status').textContent = message;
     const hint = document.querySelector<HTMLElement>('.navigation-hint');
     if (hint) hint.textContent = state.mode === 'orbit' ? tr('左键旋转 · 滚轮缩放 · 右键平移')
-        : state.mode === 'walk' ? tr('人物漫游 · WASD 移动 · 右键环看 · Esc 退出') : tr('自由飞行 · WASD / Q E · Esc 退出');
+        : state.mode === 'walk' ? tr(thirdPersonWalk ? '第三人称步行 · WASD 移动 · Esc 退出' : '第一人称步行 · WASD 移动 · 拖动环看 · Esc 退出') : tr('自由飞行 · WASD / Q E · Esc 退出');
 }
 function notify(message: string) {
     lastToastMessage = message;
@@ -382,6 +390,7 @@ function updateActions() {
     for (const id of ['ghost-mode', 'section-tool', 'measurement-tool', 'views-tool', 'audit-tool', 'review-tool', 'quantity-tool', 'navigation-tool'])
         $<HTMLButtonElement>(id).disabled = !model || loading;
     $<HTMLButtonElement>('assistant-tool').disabled = loading;
+    if (engineeringPending) for (const id of ['vim-export-button', 'format-export-button', 'quantity-tool', 'assistant-tool', 'review-tool']) $<HTMLButtonElement>(id).disabled = true;
     $('selection-summary').textContent = selectedIds.size ? tr("已选 {0} 个构件 · Ctrl 点击多选", { "0": selectedIds.size.toLocaleString(locale()) }) : tr("Ctrl 点击可多选");
     $('load-overlay').hidden = !loading;
     if (!loading) $('load-overlay').classList.remove('model-preview');
@@ -434,6 +443,25 @@ function selectMany(ids: Iterable<string>, mode: 'replace' | 'add' | 'toggle' = 
     renderList();
 }
 function select(id: string | null) { selectMany(id ? [id] : []); }
+
+let diffPanel: ReturnType<typeof import('./version-diff-panel.ts').createDiffPanel> | undefined;
+let requestedDiffFocus: { load: number; element: string } | null = null;
+function focusDiffElement(id: string) {
+    if (!componentMap.has(id)) { notify(tr('所选构件不在当前版本。')); return; }
+    select(id);
+    const component = model?.components[componentMap.get(id)!];
+    if (component?.nodeIds.length) viewer.focus(id);
+    else notify(tr('已选择构件。此版本没有可定位的几何。'));
+}
+async function openVersionDiff() {
+    const { createDiffPanel } = await import('./version-diff-panel.ts');
+    diffPanel ??= createDiffPanel((file, id) => {
+        if (file === currentLocalFile && model && !loading) focusDiffElement(id);
+        else void openFile(file, id);
+    });
+    diffPanel.open();
+}
+$('diff-tool').onclick = () => void openVersionDiff();
 function filterList() {
     if (!model || !indexWorker)
         return;
@@ -641,7 +669,7 @@ function renderProperties() {
             const index = componentMap.get(id);
             if (index !== undefined) {
                 triangles += triangleCounts[index] ?? 0;
-                categories.add(model!.components[index]!.category);
+                categories.add((model ?? geometryPreview)!.components[index]!.category);
             }
         }
         block.append(textElement('p', tr("{0} 个类别 · {1} 个三角面", { "0": categories.size.toLocaleString(locale()), "1": triangles.toLocaleString(locale()) }), 'muted'), textElement('p', tr("定位、隐藏、隔离和剖切均作用于当前选择集合。Ctrl 点击增减选择，单击一个构件查看具体属性。"), 'muted'));
@@ -687,7 +715,15 @@ function renderProperties() {
     }
     target.append(tabs);
     const groups = textElement('div', '', 'property-groups');
-    renderGroups(c[propertyTab], groups);
+    const reference = c.propertyRefs?.[propertyTab === 'properties' ? 0 : propertyTab === 'typeProperties' ? 1 : 2];
+    if (engineeringPending && reference) {
+        if (priorityProperty?.reference !== reference) {
+            priorityProperty = { reference };
+            worker?.postMessage({ type: 'property', reference, index: componentMap.get(c.id) });
+        }
+        if (priorityProperty.groups) renderGroups(priorityProperty.groups, groups);
+        else groups.append(textElement('p', tr('正在优先读取此构件的属性…'), 'panel-empty'));
+    } else renderGroups(c[propertyTab], groups);
     target.append(groups);
 }
 async function prepareIndex(next: BimModel, id: number) {
@@ -783,27 +819,62 @@ function refreshSectionInputs(updateInputs = true) {
         $<HTMLInputElement>(`section-min-${axis}`).value = box ? String(Number(box.min[axisIndex]!.toPrecision(10))) : '';
         $<HTMLInputElement>(`section-max-${axis}`).value = box ? String(Number(box.max[axisIndex]!.toPrecision(10))) : '';
     }
-    $('section-status').textContent = box ? tr("剖切已启用；盒外部分隐藏，坐标使用模型原始单位。") : tr("尚未启用剖切；坐标使用模型原始单位。");
+    $<HTMLSelectElement>('section-mode').value=viewer.sectionMode;
+    $<HTMLInputElement>('section-invert').checked=viewer.sectionInverted;
+    const sliders=$('section-sliders');
+    sliders.replaceChildren();
+    if (box) for (const [i,axis] of ['x','y','z'].entries()) {
+        if(viewer.sectionMode!=='box' && viewer.sectionMode!==axis)continue;
+        const bounds=viewer.getWorldBounds();
+        for (const face of (viewer.sectionMode==='box'?['min','max']:['min']) as ('min'|'max')[]) {
+            const start=Math.min(bounds.min[i]!,box.min[i]!), end=Math.max(bounds.max[i]!,box.max[i]!);
+            if(end<=start)continue;
+            const field=document.createElement('label'),slider=document.createElement('input');
+            slider.type='range'; slider.min=String(start); slider.max=String(end); slider.step='any'; slider.value=String(box[face][i]);
+            const label=axis.toUpperCase()+(viewer.sectionMode==='box'?(face==='min'?' −':' +'):'');
+            slider.setAttribute('aria-label',label); field.className='tool-field'; field.append(label,slider);
+            slider.oninput=()=>{
+                const changed=viewer.getSectionBox(); if(!changed)return;
+                let value=Number(slider.value);
+                if(viewer.sectionMode==='box')value=face==='min'?Math.min(value,changed.max[i]!):Math.max(value,changed.min[i]!);
+                changed[face][i]=value; slider.value=String(value);
+                $<HTMLInputElement>('section-'+face+'-'+axis).value=String(value);
+                viewer.setSectionBox(changed,viewer.sectionMode,viewer.sectionInverted);
+            };
+            sliders.append(field);
+        }
+    }
+    $('section-status').textContent=box ? tr('剖切已启用') : tr('尚未启用剖切；坐标使用模型原始单位。');
+
 }
 function renderMeasurement() {
     const measurement = viewer.getMeasurement();
     const source = $<HTMLSelectElement>('source-unit').value;
     const target = $<HTMLSelectElement>('measurement-unit').value;
     const raw = measurement?.distance;
-    if (raw === null || raw === undefined) {
-        $('measurement-result').textContent = measurement?.points.length ? tr("已选第一点，请选择第二点") : measuring ? tr("请在模型表面选择第一点") : tr("尚未测量");
+    const points = measurement?.points ?? [];
+    if (viewer.measurementKind === 'angle' && points.length === 3) {
+        const [a,b,c] = points;
+        const ab=a!.map((v,i)=>v-b![i]!), cb=c!.map((v,i)=>v-b![i]!);
+        const lengths=Math.hypot(...ab)*Math.hypot(...cb);
+        const dot=ab.reduce((sum,v,i)=>sum+v*cb[i]!,0);
+        $('measurement-result').textContent = lengths ? (Math.acos(Math.max(-1,Math.min(1,dot/lengths)))*180/Math.PI).toFixed(2)+'°' : tr('重合点无法定义夹角');
+        return;
+    }
+    if (raw == null || viewer.measurementKind === 'angle') {
+        $('measurement-result').textContent = !measuring && !points.length ? tr('尚未测量') : tr('拾取点')+' '+(points.length+1)+' / '+(viewer.measurementKind==='angle'?3:2);
         return;
     }
     const factors: Record<string, number> = { m: 1, mm: 0.001, ft: 0.3048 };
-    const converted = source !== 'unknown' && target !== 'model' ? raw * factors[source]! / factors[target]! : raw;
+    const factor = source !== 'unknown' && target !== 'model' ? factors[source]! / factors[target]! : 1;
     const unit = target === 'model' || source === 'unknown' ? tr("模型单位") : target;
-    $('measurement-result').textContent = `${converted.toLocaleString(locale(), { maximumFractionDigits: 6 })} ${unit}`;
+    const [x,y,z]=points[1]!.map((v,i)=>v-points[0]![i]!) as [number,number,number];
+    const fmt=(v:number)=>(v*factor).toLocaleString(locale(),{maximumFractionDigits:6})+' '+unit;
+    $('measurement-result').textContent = '3D '+fmt(raw)+' · XY '+fmt(Math.hypot(x,y))+' · ΔZ '+fmt(z)+' · ΔX '+fmt(x)+' · ΔY '+fmt(y);
 }
 function refreshMeasurementNote() {
-    const sourceUnit = model?.units?.length ?? 'unknown';
-    $('measurement-note').textContent = sourceUnit === 'unknown'
-        ? tr('模型包未声明长度单位。请核对源模型后指定；当前是表面两点直线距离，不含顶点或边吸附。')
-        : tr('模型包声明长度单位为 {0}。当前是表面两点直线距离，不含顶点或边吸附。', { '0': sourceUnit });
+    $('measurement-note').textContent = model?.units?.length && model.units.length!=='unknown'
+        ? tr('模型长度单位')+' · '+model.units.length : tr('请核对源模型长度单位');
 }
 function renderFilterOptions() {
     if (!model) return;
@@ -823,6 +894,7 @@ function renderFilterOptions() {
     if ([...categories.options].some(option => option.value === categoryValue)) categories.value = categoryValue;
 }
 function renderViewpoints() {
+    if(viewer) refreshDisplay();
     const select = $<HTMLSelectElement>('viewpoint-select');
     const selected = select.value;
     select.replaceChildren();
@@ -857,6 +929,8 @@ function openTool(tool: NonNullable<typeof activeTool>) {
         measuring = false;
         viewer.setMeasurementMode(false);
     }
+    viewer.setSectionHandles(tool === 'section');
+    if (tool !== 'navigation') viewer.setNavigationMode('orbit');
     activeTool = closing ? null : tool;
     $('tools-panel').hidden = closing;
     $('tools-panel').classList.toggle('quantity-panel', tool === 'quantity');
@@ -886,6 +960,7 @@ function openTool(tool: NonNullable<typeof activeTool>) {
         renderAudit();
 }
 function closeTools() {
+    viewer?.setSectionHandles(false);
     if (measuring) {
         measuring = false;
         viewer.setMeasurementMode(false);
@@ -898,7 +973,7 @@ function closeTools() {
     for (const id of toolIds)
         $(`${id}-tool`).setAttribute('aria-pressed', 'false');
 }
-async function displayModel(next: BimModel, id: number) {
+async function displayModel(next: BimModel, id: number, staged = false) {
     if (id !== loadId)
         return;
     if (openTimings?.snapshot().loadId !== id) openTimings = new ModelOpenTiming(id, performance.now());
@@ -907,7 +982,7 @@ async function displayModel(next: BimModel, id: number) {
     loadTimings.beginPresentation();
     // Worker 只传紧凑索引。主线程绑定按需属性访问器，不在交接时展开全部构件的参数。
     bindIndexedProperties(next);
-    loadTimings.mark('propertyStoreBound');
+    if (!staged) loadTimings.mark('propertyStoreBound');
     $('load-overlay').classList.remove('model-preview');
     publishLoadTimings();
     setProgress(tr("准备三维场景"), 64);
@@ -921,17 +996,22 @@ async function displayModel(next: BimModel, id: number) {
             if (id !== loadId) return;
             loadTimings.viewerChanged(timings);
             if (timings.firstModelDraw !== null) {
-                if (loading) $('load-overlay').classList.add('model-preview');
+                if (loading) {
+                    $('load-overlay').classList.add('model-preview');
+                    $('load-overlay').classList.toggle('geometry-interactive', staged);
+                }
             }
             publishLoadTimings();
         }), indexBuild.ready.then(() => loadTimings.mark('componentIndexReady'))]);
         if (id !== loadId)
             return;
         model = next;
-        exportModel = exportSource;
-        componentMap = new Map(next.components.map((c, index) => [c.id, index]));
-        selectedId = null;
-        selectedIds.clear();
+        exportModel = Object.assign(exportSource, { indexedProperties: next.indexedProperties, parameterDictionary: next.parameterDictionary });
+        if (!staged) {
+            componentMap = new Map(next.components.map((c, index) => [c.id, index]));
+            selectedId = null;
+            selectedIds.clear();
+        }
         propertyTab = 'properties';
         collapsedGroups.clear();
         viewStorageKey = modelViewKey(next);
@@ -962,11 +1042,19 @@ async function displayModel(next: BimModel, id: number) {
         renderProperties();
         updateActions();
         reviewPanel.refresh();
-        window.dispatchEvent(new CustomEvent('bv-model-ready', { detail: { name: next.name, components: next.components.length } }));
+        if (!engineeringPending) {
+            loadTimings.mark('fullModelReady');
+            window.dispatchEvent(new CustomEvent('bv-model-ready', { detail: { name: next.name, components: next.components.length } }));
+        }
         loadTimings.mark('presentationUiReady');
         publishLoadTimings();
         if (next.warnings.length)
             notify(tr("模型已打开，有 {0} 项数据提示，可在右侧模型概览查看。", { "0": next.warnings.length }));
+        if (requestedDiffFocus?.load === id) {
+            const element = requestedDiffFocus.element;
+            requestedDiffFocus = null;
+            focusDiffElement(element);
+        }
     }
     catch (error) {
         if (id !== loadId)
@@ -977,6 +1065,7 @@ async function displayModel(next: BimModel, id: number) {
 }
 function startArchiveWorker(file: File | ArchiveReference, name: string, id: number, capacity: ModelCapacitySelection, depth = 0) {
     const nextWorker = new Worker(new URL('./model.worker.ts', import.meta.url), { type: 'module' });
+    let initialWarningCount = 0;
     const timings = openTimings;
     const workerOrdinal = timings?.dispatchWorker();
     const publishTimings = () => { if (timings && id === loadId) $('viewport').dataset.loadTimings = JSON.stringify(timings.snapshot()); };
@@ -985,8 +1074,35 @@ function startArchiveWorker(file: File | ArchiveReference, name: string, id: num
     nextWorker.onmessage = async (event: MessageEvent) => {
         if (id !== loadId)
             return;
-        if (event.data.type === 'progress')
-            setProgress(event.data.phase, event.data.progress * 60);
+        if (event.data.type === 'progress') {
+            if (!geometryPreview) setProgress(event.data.phase, event.data.progress * 60);
+        } else if (event.data.type === 'geometry') {
+            const preview: BimModel = event.data.model;
+            engineeringPending = true;
+            geometryPreview = preview;
+            initialWarningCount = preview.warnings.length;
+            componentMap = new Map(preview.components.map((c, index) => [c.id, index]));
+            timings?.mark('geometryReceived'); publishTimings();
+            void displayModel(preview, id, true);
+        } else if (event.data.type === 'selectedProperty') {
+            if (priorityProperty?.reference === event.data.reference && priorityProperty) {
+                priorityProperty.groups = event.data.groups;
+                renderProperties();
+            }
+        } else if (event.data.type === 'engineering' && geometryPreview) {
+            finishGeometryPreview(geometryPreview, event.data, componentMap, initialWarningCount);
+            if (exportModel) Object.assign(exportModel, { indexedProperties: geometryPreview.indexedProperties, parameterDictionary: geometryPreview.parameterDictionary });
+            engineeringPending = false;
+            priorityProperty = null;
+            timings?.mark('propertyStoreBound');
+            if (workerOrdinal !== undefined) timings?.workerReceived(workerOrdinal, event.data.timings);
+            if (model) {
+                timings?.mark('fullModelReady');
+                window.dispatchEvent(new CustomEvent('bv-model-ready', { detail: { name: model.name, components: model.components.length } }));
+                renderProperties(); updateActions(); reviewPanel.refresh();
+            } else if (selectedId) renderProperties();
+            publishTimings(); nextWorker.terminate(); worker = null;
+        }
         else if (event.data.type === 'loaded') {
             if (workerOrdinal !== undefined) timings?.workerReceived(workerOrdinal, event.data.timings);
             publishTimings();
@@ -999,6 +1115,7 @@ function startArchiveWorker(file: File | ArchiveReference, name: string, id: num
             timings?.mark('importFailed'); publishTimings();
             nextWorker.terminate();
             worker = null;
+            if (geometryPreview) closeModel();
             reportImportError(event.data.message);
         }
         else if (event.data.type === 'choices') {
@@ -1052,9 +1169,12 @@ function startArchiveWorker(file: File | ArchiveReference, name: string, id: num
             return;
         nextWorker.terminate();
         worker = null;
+        if (geometryPreview) closeModel();
         reportImportError(tr("模型处理进程中断。请检查设备可用内存，或关闭其他程序后重试。"));
     };
-    nextWorker.postMessage({ file, name, capacity: { settings: capacity.settings, hardware: capacity.hardware } });
+    let geometryFirst = true;
+    try { geometryFirst = localStorage.getItem('bv.geometryFirst') !== 'off'; } catch { /* Storage may be unavailable in embedded views. */ }
+    nextWorker.postMessage({ file, name, geometryFirst, capacity: { settings: capacity.settings, hardware: capacity.hardware } });
 }
 window.localBim?.onProgress(data => { if (readingArchive && loading)
     setProgress(data.phase, data.progress * 55); });
@@ -1078,7 +1198,7 @@ function startIfcWorker(file: File, id: number) {
     };
     nextWorker.postMessage({ file, wasmPath: new URL('./wasm/', window.location.href).href });
 }
-async function openFile(file: File | ArchiveReference) {
+async function openFile(file: File | ArchiveReference, diffElement?: string) {
     const requestedAt = performance.now();
     const capacityRequest = ++capacityRequestSerial;
     if (viewerUnavailable) {
@@ -1113,6 +1233,8 @@ async function openFile(file: File | ArchiveReference) {
     if (!closeModel())
         return;
     const id = ++loadId;
+    currentLocalFile = file instanceof File ? file : null;
+    if (diffElement !== undefined) requestedDiffFocus = {load:id, element:diffElement};
     openTimings = new ModelOpenTiming(id, requestedAt);
     openTimings.mark('capacityValidated');
     loading = true;
@@ -1128,6 +1250,9 @@ async function openFile(file: File | ArchiveReference) {
     }
 }
 function closeModel() {
+    requestedDiffFocus = null; currentLocalFile = null;
+    geometryPreview = null; engineeringPending = false; priorityProperty = null;
+    $('load-overlay').classList.remove('geometry-interactive');
     cloudDownload?.abort();
     cloudDownload = null;
     $('load-overlay').classList.remove('model-preview');
@@ -1197,10 +1322,18 @@ function closeModel() {
 }
 function createViewer() {
     try {
-        viewer = new ModelViewer($('viewport'), () => { if (!selecting && model)
-            syncSelection(); }, (phase, progress) => setProgress(phase, 64 + progress * 36));
-        viewer.onSelectionChange = () => { if (!selecting && model)
+        viewer = new ModelViewer($('viewport'), () => { if (!selecting && (model || geometryPreview))
+            syncSelection(); }, (phase, progress, placed, total) => {
+                setProgress(phase, 64 + progress * 36);
+                if (geometryPreview && placed !== undefined && total !== undefined) {
+                    $('load-phase').textContent = tr('已加载 {0} / {1} 个几何放置', {
+                        '0': placed.toLocaleString(locale()), '1': total.toLocaleString(locale()) });
+                }
+            });
+        viewer.onSelectionChange = () => { if (!selecting && (model || geometryPreview))
             syncSelection(); };
+        viewer.onSectionDragEnd=()=>refreshSectionInputs();
+        viewer.onSnapMiss=()=>notify(tr('请靠近可见的捕捉目标再拾点'));
         viewer.onMeasurementChange = () => { renderMeasurement(); if (model)
             updateActions(); };
         viewer.onNavigationChange = () => refreshNavigation();
@@ -1279,6 +1412,14 @@ $('section-selection').onclick = () => {
     viewer.sectionSelection(padding);
     refreshSectionInputs();
 };
+$('section-mode').onchange=()=>{
+    const mode=$<HTMLSelectElement>('section-mode').value as 'x'|'y'|'z'|'box';
+    const box=viewer.getWorldBounds();
+    if(mode!=='box'){const i=['x','y','z'].indexOf(mode);box.min[i]=(box.min[i]!+box.max[i]!)/2;}
+    viewer.setSectionBox(box,mode,$<HTMLInputElement>('section-invert').checked);
+    refreshSectionInputs();
+};
+$('section-invert').onchange=()=>{viewer.setSectionBox(viewer.getSectionBox()??viewer.getWorldBounds(),viewer.sectionMode,$<HTMLInputElement>('section-invert').checked);refreshSectionInputs();};
 $('section-all').onclick = () => { viewer.sectionAll(); refreshSectionInputs(); };
 $('section-clear').onclick = () => { viewer.setSectionBox(null); refreshSectionInputs(); };
 $('section-apply').onclick = () => {
@@ -1296,9 +1437,28 @@ $('section-apply').onclick = () => {
             number,
             number,
             number
-        ] });
+        ] },viewer.sectionMode,viewer.sectionInverted);
     refreshSectionInputs();
 };
+function refreshDisplay(){
+    const options=viewer.display;
+    $('ifc-category-field').hidden=model?.source?.format!=='IFC';
+    $<HTMLInputElement>('ifc-category').checked=viewer.categoryFallback;
+    $<HTMLSelectElement>('display-mode').value=options.enabled?'presentation':'engineering';
+    $<HTMLSelectElement>('display-quality').value=options.quality;
+    $<HTMLInputElement>('display-shadows').checked=options.shadows;
+    $<HTMLInputElement>('display-ao').checked=options.ao;
+    $('display-options').hidden=!options.enabled;
+}
+$('ifc-category').onchange=()=>viewer.setCategoryFallback($<HTMLInputElement>('ifc-category').checked);
+for(const id of ['display-mode','display-quality','display-shadows','display-ao'])$(id).onchange=()=>{
+    viewer.setDisplay({enabled:$<HTMLSelectElement>('display-mode').value==='presentation',
+        quality:$<HTMLSelectElement>('display-quality').value as 'low'|'medium'|'high',
+        shadows:$<HTMLInputElement>('display-shadows').checked,ao:$<HTMLInputElement>('display-ao').checked});
+    refreshDisplay();
+};
+$('measurement-kind').onchange=()=>{viewer.measurementKind=$<HTMLSelectElement>('measurement-kind').value as 'distance'|'angle';viewer.clearMeasurement();renderMeasurement();};
+$('measurement-snap').onchange=()=>{viewer.measurementSnap=$<HTMLSelectElement>('measurement-snap').value as 'surface'|'vertex'|'edge';};
 $('measurement-start').onclick = () => { measuring = true; viewer.clearMeasurement(); viewer.setMeasurementMode(true); renderMeasurement(); };
 $('measurement-stop').onclick = () => { measuring = false; viewer.setMeasurementMode(false); renderMeasurement(); };
 $('measurement-clear').onclick = () => { viewer.clearMeasurement(); renderMeasurement(); };
@@ -1314,7 +1474,10 @@ $('navigation-unit').onchange = () => {
 };
 $('navigation-mode').onchange = () => {
     if (measuring) { measuring = false; viewer.setMeasurementMode(false); renderMeasurement(); }
-    viewer.setNavigationMode($<HTMLSelectElement>('navigation-mode').value as 'orbit' | 'walk' | 'fly');
+    const selectedMode = $<HTMLSelectElement>('navigation-mode').value;
+    thirdPersonWalk = selectedMode === 'third';
+    viewer.setWalkPerspective(!thirdPersonWalk);
+    viewer.setNavigationMode(thirdPersonWalk ? 'walk' : selectedMode as 'orbit' | 'walk' | 'fly');
     refreshNavigation();
 };
 $('navigation-exit').onclick = () => { viewer.setNavigationMode('orbit'); refreshNavigation(); };
@@ -1326,7 +1489,7 @@ $('navigation-speed').onchange = () => {
 };
 $('navigation-height').onchange = () => {
     const height = Number($<HTMLInputElement>('navigation-height').value);
-    if (!Number.isFinite(height) || height < 0.8 || height > 2.2) { notify(tr('人物眼高需在 0.8 至 2.2 m 之间。')); refreshNavigation(); return; }
+    if (!Number.isFinite(height) || height < 0.8 || height > 2.2) { notify(tr('步行眼高需在 0.8 至 2.2 m 之间。')); refreshNavigation(); return; }
     viewer.setNavigationEyeHeight(height); refreshNavigation();
 };
 $('viewpoint-save').onclick = () => {
@@ -1357,6 +1520,7 @@ $('viewpoint-restore').onclick = () => {
         notify(error instanceof Error ? error.message : tr("视点无法恢复。"));
         return;
     }
+    refreshDisplay();
     $<HTMLInputElement>('ghost-mode').checked = saved.view.ghostMode;
     syncSelection();
     renderList();
@@ -1495,12 +1659,18 @@ function applyLanguage() {
     updateActions();
     window.dispatchEvent(new CustomEvent('bright-language-changed', { detail: { language } }));
 }
+window.addEventListener('storage',event=>{
+    if(event.key==='bright-vision.language'&&(event.newValue==='en'||event.newValue==='zh')&&event.newValue!==getLanguage()){
+        setLanguage(event.newValue);applyLanguage();
+    }
+});
 $('language-toggle').onclick = () => {
     setLanguage(getLanguage() === 'en' ? 'zh' : 'en');
     applyLanguage();
     void window.desktopApp?.setLanguage(getLanguage()).catch(() => { /* The web UI remains usable if native preferences are unavailable. */ });
 };
 applyLanguage();
+if (new URLSearchParams(location.search).get('tool') === 'diff') void openVersionDiff();
 void window.desktopApp?.setLanguage(getLanguage()).catch(() => { /* Synchronize a persisted web preference with the native menu when available. */ });
 
 // Explicit site-only entry point. Desktop and ordinary local-file pages retain

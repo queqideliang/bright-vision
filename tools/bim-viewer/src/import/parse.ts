@@ -1,4 +1,4 @@
-import { ModelArchive, decodeZipName, type ModelSource } from '../import/zip.ts';
+import { ModelArchive, decodeZipName, type ModelSource, type ZipEntry as ArchiveEntry } from '../import/zip.ts';
 import { jsonRecords } from '../import/json-stream.ts';
 import { parseQuantitySnapshot } from '../quantities.ts';
 import { MODEL_LIMITS, validateModelLimits, formatCapacityBytes, ImportMemoryBudget, estimateJsonMemory, ResourceCapacityError } from './capacity.ts';
@@ -212,6 +212,11 @@ function geometry(value: unknown, geometryId: string, memory: ImportMemoryBudget
 export interface ParseModelOptions {
   /** Worker 使用 indexed 传输；默认 eager 保持已有直接解析调用方的属性接口。 */
   propertyMode?: 'eager' | 'indexed';
+  /** Geometry is fully checked and budgeted before ownership can move to the renderer. */
+  onGeometry?: (preview: BimModel) => void;
+  requestedProperty?: () => string | null;
+  selectedComponentIndex?: () => number | undefined;
+  onProperty?: (reference: string, groups: PropertyGroups) => void;
   timings?: ImportTimings;
 }
 
@@ -312,7 +317,9 @@ export async function parseModelZip(
     fail('共享参数字典缺少对应的参数编码声明。');
   const parameterDictionary = source?.parameterEncoding === PARAMETER_ENCODING ? new ParameterDictionary(memory, limits.records) : undefined;
   const retainParameterIndices = !!parameterDictionary && options.propertyMode === 'indexed';
-  if (parameterDictionary) {
+  const staged = retainParameterIndices && !!options.onGeometry;
+  const readDictionary = async () => {
+    if (!parameterDictionary) return;
     timings?.phase('parameterDictionary');
     // 属性记录的文件顺序不代表依赖顺序。先读全局共享表，再校验定义前向引用，
     // 后续属性仅通过 int 索引恢复原来的显示值/raw 同名映射；旧包继续走原读取路径。
@@ -324,7 +331,8 @@ export async function parseModelZip(
       }
     }
     parameterDictionary.finish(source?.parameterDictionary);
-  }
+  };
+  if (!staged) await readDictionary();
   let metadataBytes = 0;
   const binaryEntries = entries.filter(e => e.name.startsWith(prefix) && /^geometries\/[^/]+\.bin$/u.test(e.name.slice(prefix.length)));
   const jsonGeometryEntries = entries.filter(e => e.name.startsWith(prefix) && /^geometries\/[^/]+\.json$/u.test(e.name.slice(prefix.length)));
@@ -390,7 +398,7 @@ export async function parseModelZip(
     } finally { release(); }
     report('分段读取二进制几何', 0.08 + 0.62 * (++processed / Math.max(1, jsonFiles.length + binaryEntries.length)));
   }
-  for (const entry of jsonFiles) {
+  async function readEntry(entry: ArchiveEntry) {
     const relative = entry.name.slice(prefix.length);
     const group = relative.split('/')[0];
     timings?.phase(group);
@@ -433,6 +441,11 @@ export async function parseModelZip(
     }
     report('分段读取几何和属性', 0.08 + 0.62 * (++processed / Math.max(1, jsonFiles.length + binaryEntries.length)));
   }
+  const propertyFiles: ArchiveEntry[] = [];
+  for (const entry of jsonFiles) {
+    if (staged && entry.name.slice(prefix.length).startsWith('properties/')) propertyFiles.push(entry);
+    else await readEntry(entry);
+  }
   for (const [nodeId, node] of Object.entries(nodes)) {
     if (!own(geometries, node.geometryId)) {
       countMissing('节点引用的几何');
@@ -444,7 +457,7 @@ export async function parseModelZip(
   const resolvePropertyRef = (reference: unknown, kind: string): string | null => {
     if (reference === undefined || reference === null || reference === '') return null;
     const key = id(reference, kind);
-    if (!own(indexedProperties, key)) { countMissing(kind); return null; }
+    if (!staged && !own(indexedProperties, key)) { countMissing(kind); return null; }
     return key;
   };
   const resolveProperties = (reference: unknown, kind: string): PropertyGroups => {
@@ -453,6 +466,14 @@ export async function parseModelZip(
     if (!own(properties, key)) { countMissing(kind); return dict<Record<string, unknown>>(); }
     return properties[key];
   };
+  // Quantity snapshots share component JSON entries. Re-read only those entries that
+  // actually contain snapshots, after the geometry handoff, instead of retaining raw JSON.
+  const quantityFiles = new Set<ArchiveEntry>();
+  function attachQuantity(component: BimComponent, raw: unknown) {
+    const quantity = parseQuantitySnapshot(raw);
+    if (quantity.snapshot) component.quantitySnapshot = sharedJson.internQuantity(quantity.snapshot);
+    if (quantity.issue) component.quantityIssue = quantity.issue;
+  }
   timings?.phase('components');
   for (const entry of selectedComponents) {
    for await (const [, value] of readRecords(archive.chunks(entry), true, entry.name)) {
@@ -479,9 +500,10 @@ export async function parseModelZip(
     };
     if (retainParameterIndices) component.propertyRefs = [resolvePropertyRef(raw.Property, '实例属性'),
       resolvePropertyRef(raw.SymbolProperty, '类型属性'), resolvePropertyRef(raw.FamilyProperty, '族属性')];
-    const quantity = parseQuantitySnapshot(raw.QuantitySnapshot);
-    if (quantity.snapshot) component.quantitySnapshot = sharedJson.internQuantity(quantity.snapshot);
-    if (quantity.issue) component.quantityIssue = quantity.issue;
+    if (raw.QuantitySnapshot !== undefined) {
+      if (staged) quantityFiles.add(entry);
+      else attachQuantity(component, raw.QuantitySnapshot);
+    }
     if (raw.minBoundary !== undefined) component.min = finiteArray(raw.minBoundary, '构件包围盒下界', 3);
     if (raw.maxBoundary !== undefined) component.max = finiteArray(raw.maxBoundary, '构件包围盒上界', 3);
     // Property groups were charged once in their own table. Count the normalized
@@ -545,19 +567,68 @@ export async function parseModelZip(
     memory.reserve((dimensions.pixels * 16 + textures[name]!.bytes.byteLength * 2) * copies,
       `纹理 ${name}（${dimensions.width}×${dimensions.height}，${copies} 份解码）`);
   }
-  for (const [kind, count] of missing) warnings.push(`${kind}：${count.toLocaleString('zh-CN')} 处未解析。相关信息可能不完整。`);
-  const noGeometry = components.filter(c => !c.nodeIds.length).length;
-  if (noGeometry) warnings.push(`${noGeometry.toLocaleString('zh-CN')} 个构件没有可显示几何，属性仍予以保留。`);
   let triangles = 0;
   for (const g of Object.values(geometries)) triangles += g.indices.length / 3;
-  report('模型解析完成', 1);
-  timings?.finish();
-  return {
+  const model: BimModel = {
     name: name.slice(0, 1024), units, source, metadata: Object.keys(metadata).length ? metadata : undefined,
-    parameterDictionary: parameterDictionary?.data,
-    ...(retainParameterIndices ? { indexedProperties: { records: indexedProperties, maximumCacheBytes: propertyCacheBytes } } : {}),
+    parameterDictionary: undefined,
+
     components, geometries, nodes, materials, textures, levels, warnings,
     resourceEstimates: { renderCpuBytes: renderBudget.bytes, renderGpuBytes: renderBudget.gpuBytes, renderObjectBytes: renderBudget.objectBytes },
     stats: { components: components.length, geometries: Object.keys(geometries).length, triangles, nodes: Object.keys(nodes).length },
   };
+  if (staged) {
+    options.onGeometry!(model);
+    await readDictionary();
+    let lastProbed: string | null = null;
+    for (const [ordinal, entry] of propertyFiles.entries()) {
+      const requested = options.requestedProperty?.();
+      const selected = options.selectedComponentIndex?.();
+      if (requested && requested !== lastProbed && selected !== undefined && !own(indexedProperties, requested)) {
+        lastProbed = requested;
+        // Exporter shards follow insertion order. This is only a scheduling hint.
+        // Publish a hit exclusively by exact record ID after the whole shard passes CRC.
+        const hint = Math.floor(selected * propertyFiles.length / components.length);
+        const shard = propertyFiles[hint];
+        if (hint > ordinal && shard && shard.originalSize <= 512 * 1024) {
+          let groups: PropertyGroups | undefined;
+          timings?.count('priorityShardReads');
+          for await (const [key, raw] of readRecords(archive.chunks(shard), false, shard.name)) {
+            if (key === requested) groups = parameterDictionary!.decode(raw);
+          }
+          if (groups && options.requestedProperty?.() === requested) options.onProperty?.(requested, groups);
+        }
+      }
+      await readEntry(entry);
+      const reference = options.requestedProperty?.();
+      if (reference && own(indexedProperties, reference))
+        options.onProperty?.(reference, decodeParameterRecord(parameterDictionary!.data, indexedProperties[reference]));
+    }
+    const labels = ['实例属性', '类型属性', '族属性'];
+    for (const component of components) {
+      const refs = component.propertyRefs!;
+      for (let i = 0; i < refs.length; i++) {
+        if (refs[i] !== null && !own(indexedProperties, refs[i]!)) { countMissing(labels[i]); refs[i] = null; }
+      }
+    }
+    if (quantityFiles.size) timings?.phase('quantities');
+    for (const entry of quantityFiles) {
+      for await (const [, value] of readRecords(archive.chunks(entry), true, entry.name)) {
+        const raw = object(value, '构件记录');
+        if (raw.QuantitySnapshot === undefined) continue;
+        const component = componentById.get(id(raw.Id, '构件'));
+        if (!component) fail('工程量构件关联失效。');
+        attachQuantity(component, raw.QuantitySnapshot);
+        sharedJson.reserve({ snapshot: component.quantitySnapshot, issue: component.quantityIssue }, '构件工程量');
+      }
+    }
+  }
+  model.parameterDictionary = parameterDictionary?.data;
+  if (retainParameterIndices) model.indexedProperties = { records: indexedProperties, maximumCacheBytes: propertyCacheBytes };
+  for (const [kind, count] of missing) warnings.push(`${kind}：${count.toLocaleString('zh-CN')} 处未解析。相关信息可能不完整。`);
+  const noGeometry = components.filter(c => !c.nodeIds.length).length;
+  if (noGeometry) warnings.push(`${noGeometry.toLocaleString('zh-CN')} 个构件没有可显示几何，属性仍予以保留。`);
+  report('模型解析完成', 1);
+  timings?.finish();
+  return model;
 }

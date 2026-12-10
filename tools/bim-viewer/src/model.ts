@@ -6,7 +6,17 @@ export interface IfcModelQuantity {
   name: string;
   metric: QuantityKey;
   status: QuantityStatus;
+  /** SI value in m, m² or m³ when available. */
   value: number | null;
+  /** IFC source provenance. Older stored records can lack these fields. */
+  setId?: number;
+  quantityId?: number;
+  ifcType?: string;
+  rawValue?: number | null;
+  sourceUnit?: string | null;
+  unitSource?: 'explicit' | 'project' | 'missing' | 'ambiguous';
+  factorToSI?: number | null;
+  measurementMethod?: string;
 }
 
 export type PropertyGroups = Record<string, Record<string, unknown>>;
@@ -33,6 +43,12 @@ export interface IndexedPropertiesData {
 
 export interface BimComponent {
   id: string;
+  /** True for schema-derived IfcElement occurrences; spatial context stays in the viewer. */
+  ifcIsElement?: boolean;
+  /** Instance property groups originating from IfcElementQuantity, including unsupported nested quantities. */
+  ifcQuantityGroups?: string[];
+  /** Explicitly typed instance pressure measurements, keyed by JSON [group, field]. */
+  ifcPressureUnits?: Record<string, { sourceUnit: string | null; factorToPa: number | null }>;
   name: string;
   category: string;
   categoryCode?: string;

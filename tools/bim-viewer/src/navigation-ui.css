@@ -16,6 +16,8 @@
   padding: 16px;
 }
 .load-overlay.model-preview .load-card { max-width: min(320px, 100%); }
+.load-overlay.model-preview.geometry-interactive { pointer-events: none; }
+.load-overlay.model-preview.geometry-interactive .load-card { pointer-events: auto; }
 .tools-panel {
   top: calc(var(--tools-offset, 94px) + 12px);
   max-height: calc(100% - var(--tools-offset, 94px) - 60px);
@@ -29,3 +31,10 @@
   .navigation-settings { grid-template-columns: 1fr; }
   .tools-panel.assistant-panel { width: 350px; }
 }
+
+.section-handles{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.section-handles button{position:absolute;transform:translate(-50%,-50%);pointer-events:auto;touch-action:none;cursor:grab;padding:3px 7px;border:1px solid #d39842;border-radius:4px;background:#fffbeb;color:#573513;font-size:11px}
+.section-handles button:active{cursor:grabbing}
+#section-sliders .tool-field{display:grid;grid-template-columns:2em 1fr;align-items:center;margin:3px 0}
+#section-sliders input{width:100%}
+#spatial-result textarea{width:100%;font-family:monospace}

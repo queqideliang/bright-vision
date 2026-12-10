@@ -1,11 +1,12 @@
 import {
-  AmbientLight, Box3, Box3Helper, BufferAttribute, BufferGeometry, Color, CylinderGeometry,
+  AmbientLight, CylinderGeometry, SphereGeometry, Box3, Box3Helper, BufferAttribute, BufferGeometry, Color,
   DataTexture, DirectionalLight, DoubleSide, GridHelper, Group, InstancedMesh, InstancedBufferAttribute,
   LinearFilter, LinearSRGBColorSpace, Matrix3, Matrix4, Mesh,
-  MeshPhongMaterial, NearestFilter, PerspectiveCamera, Raycaster,
+  MeshDepthMaterial, RGBADepthPacking, MeshPhongMaterial, NearestFilter, PerspectiveCamera, Raycaster,
   RepeatWrapping, RGBAFormat, Scene, Sphere, SRGBColorSpace, Texture, Plane, Ray, Line, LineBasicMaterial, Points, PointsMaterial,
-  TextureLoader, UnsignedByteType, Vector2, Vector3, WebGLRenderer, SphereGeometry,
+  TextureLoader, UnsignedByteType, Vector2, Vector3, WebGLRenderer,
 } from 'three';
+import { Presentation, engineering, type DisplaySettings } from './presentation.ts';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { BimComponent, BimGeometry, BimModel, BimNode } from '../model.ts';
 import { geometryBounds, materialSignature, texturePathCandidates, textureTransform, vertexNormals } from './geometry.ts';
@@ -19,6 +20,8 @@ import type { NavigationMode, NavigationState, NavigationUnit } from './navigati
 export type { NavigationMode, NavigationState, NavigationUnit } from './navigation.ts';
 
 export interface WorldBox { min: [number, number, number]; max: [number, number, number] }
+type SectionMode = 'box' | 'x' | 'y' | 'z';
+interface PickHit { id: string; point: Vector3; normal: Vector3; batch: Batch; triangle: number; matrix?: Matrix4 }
 export interface MeasurementResult { points: [number, number, number][]; distance: number | null }
 export interface ViewerViewpoint {
   version: 1;
@@ -29,6 +32,10 @@ export interface ViewerViewpoint {
   ghostedIds?: string[];
   ghostMode: boolean;
   sectionBox: WorldBox | null;
+  display?: DisplaySettings;
+  categoryFallback?: boolean;
+  sectionMode?: SectionMode;
+  sectionInverted?: boolean;
 }
 
 interface Placement {
@@ -85,14 +92,14 @@ function yieldFrame(): Promise<void> {
 export class ModelViewer {
   private readonly container: HTMLElement;
   private readonly onSelect: (id: string | null) => void;
-  private readonly onProgress?: (phase: string, progress: number) => void;
+  private readonly onProgress?: (phase: string, progress: number, placed?: number, total?: number) => void;
   private readonly renderer: WebGLRenderer;
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(45, 1, 0.1, 10_000);
   private readonly controls: OrbitControls;
+  private readonly walkAvatar = new Group();
   private readonly navigation: NavigationControls;
   /** Own helper geometry, never part of BIM model picking, IDs or quantities. */
-  private readonly walkAvatar = new Group();
   private readonly modelRoot = new Group();
   private readonly raycaster = new Raycaster();
   private readonly pointer = new Vector2();
@@ -120,6 +127,67 @@ export class ModelViewer {
   private isolatedIds: Set<string> | null = null;
   private sectionBounds: Box3 | null = null;
   private sectionPlanes: Plane[] = [];
+  private presentation?: Presentation;
+  display = {...engineering};
+  sectionMode: SectionMode = 'box';
+  sectionInverted = false;
+  measurementKind: 'distance' | 'angle' = 'distance';
+  measurementSnap: 'surface' | 'vertex' | 'edge' = 'surface';
+  onSnapMiss?: () => void;
+  onSectionDragEnd?: () => void;
+  private handleLayer?: HTMLDivElement;
+  private editSection=false;
+
+  setSectionHandles(enabled:boolean):void {
+    this.editSection=enabled;
+    if(!enabled){this.handleLayer?.remove();this.handleLayer=undefined;}
+    else if(!this.handleLayer){
+      const layer=document.createElement('div');layer.className='section-handles';
+      this.container.append(layer);this.handleLayer=layer;
+      for(const axis of ['x','y','z'] as const)for(const face of ['min','max'] as const){
+        const button=document.createElement('button');button.type='button';
+        button.textContent=axis.toUpperCase()+(face==='min'?'−':'+');button.dataset.axis=axis;button.dataset.face=face;
+        button.onpointerdown=event=>{
+          if(event.button!==0 || !this.sectionBounds)return;
+          event.preventDefault();event.stopPropagation();
+          const box=this.getSectionBox()!, i=['x','y','z'].indexOf(axis),initial=box[face][i]!;
+          const rect=this.renderer.domElement.getBoundingClientRect(), dir=new Vector3();dir[axis]=1;
+          const anchor=this.sectionBounds.getCenter(new Vector3());anchor[axis]=this.sectionBounds[face][axis];
+          const normal=this.camera.getWorldDirection(new Vector3());normal.addScaledVector(dir,-normal.dot(dir));
+          const plane=new Plane().setFromNormalAndCoplanarPoint(normal.normalize(),anchor);
+          const cast=(e:PointerEvent)=>{
+            const ray=new Raycaster(); ray.setFromCamera(new Vector2((e.clientX-rect.left)/rect.width*2-1,1-(e.clientY-rect.top)/rect.height*2),this.camera);
+            return ray.ray.intersectPlane(plane,new Vector3());
+          };
+          const first=cast(event),y=event.clientY;
+          button.setPointerCapture(event.pointerId);
+          button.onpointermove=e=>{
+            const at=cast(e), bounds=this.getWorldBounds();
+            const delta=first && at && normal.lengthSq()>.5 ? at[axis]-first[axis] : (y-e.clientY)*(bounds.max[i]!-bounds.min[i]!)/rect.height;
+            let value=initial+delta;
+            value=Math.max(bounds.min[i]!,Math.min(bounds.max[i]!,value));
+            if(this.sectionMode==='box') value=face==='min'?Math.min(value,box.max[i]!):Math.max(value,box.min[i]!);
+            box[face][i]=value;this.setSectionBox(box,this.sectionMode,this.sectionInverted);
+          };
+          button.onlostpointercapture=()=>{button.onpointermove=null;this.onSectionDragEnd?.();};
+        };
+        layer.append(button);
+      }
+    }
+    this.positionSectionHandles();
+  }
+  private positionSectionHandles():void {
+    if(!this.editSection || !this.handleLayer)return;
+    this.handleLayer.hidden=!this.sectionBounds;
+    if(!this.sectionBounds)return;
+    for(const button of this.handleLayer.querySelectorAll('button')){
+      const axis=button.dataset.axis as 'x'|'y'|'z', face=button.dataset.face as 'min'|'max';
+      const at=this.sectionBounds.getCenter(new Vector3());at[axis]=this.sectionBounds[face][axis];
+      at.project(this.camera);
+      button.hidden=(this.sectionMode!=='box' && (this.sectionMode!==axis || face==='max')) || Math.abs(at.z)>1;
+      button.style.left=(at.x*50+50)+'%';button.style.top=(50-at.y*50)+'%';
+    }
+  }
   private measurementMode = false;
   private measurementPoints: Vector3[] = [];
   private batchTree: BoundsTree | null = null;
@@ -141,7 +209,7 @@ export class ModelViewer {
   constructor(
     container: HTMLElement,
     onSelect: (id: string | null) => void,
-    onProgress?: (phase: string, progress: number) => void,
+    onProgress?: (phase: string, progress: number, placed?: number, total?: number) => void,
   ) {
     this.container = container;
     this.onSelect = onSelect;
@@ -168,6 +236,7 @@ export class ModelViewer {
     this.scene.add(this.walkAvatar);
     this.walkAvatar.visible = false;
     this.navigation = new NavigationControls({
+      focusOnModeChange: true,
       canvas: this.renderer.domElement, camera: this.camera, orbit: this.controls,
       sampleGround: (feet, rise, drop) => this.pickRay(new Ray(feet.clone().add(new Vector3(0, 0, rise + 1e-7)), new Vector3(0, 0, -1)), rise + drop + 2e-7, false),
       blockedByObstacle: (from, to) => this.walkObstacle(from, to),
@@ -178,9 +247,10 @@ export class ModelViewer {
         this.walkAvatar.scale.setScalar(scale * height / 1.7);
       },
       onStateChange: state => {
+        if (state.avatarVisible) this.createWalkAvatar();
         this.walkAvatar.visible = state.avatarVisible;
         this.renderer.domElement.style.cursor = state.needsGroundPlacement ? 'crosshair' : this.measurementMode ? 'crosshair' : '';
-        this.onNavigationChange?.({ ...state, avatarVisible: this.walkAvatar.visible });
+        this.onNavigationChange?.(state);
         this.requestRender();
       },
       onRender: this.requestRender,
@@ -221,7 +291,7 @@ export class ModelViewer {
     const version = ++this.loadVersion;
     this.clearModel();
     this.loadProgress = new ModelLoadProgress(onLoadProgress);
-    this.createWalkAvatar();
+
     try {
     this.componentIds = model.components.map((component) => component.id);
     this.componentIndex = new Map(this.componentIds.map((id, index) => [id, index]));
@@ -346,7 +416,7 @@ export class ModelViewer {
         group.forEach(placement => instanced.add(placement));
         rendered += group.length;
         if (!batchYielded || performance.now() - batchSliceStarted >= 14) {
-          this.onProgress?.('构建实例与空间索引', 0.25 + rendered / Math.max(1, placements) * 0.7);
+          this.onProgress?.('构建实例与空间索引', 0.25 + rendered / Math.max(1, placements) * 0.7, rendered, placements);
           this.requestRender();
           const yieldStarted = performance.now();
           await yieldFrame();
@@ -377,7 +447,7 @@ export class ModelViewer {
         this.loadProgress.batchBuilt(performance.now() - batchStarted);
         rendered += end - start;
         if (!batchYielded || performance.now() - batchSliceStarted >= 14) {
-          this.onProgress?.('构建三维视图', 0.25 + rendered / Math.max(1, placements) * 0.7);
+          this.onProgress?.('构建三维视图', 0.25 + rendered / Math.max(1, placements) * 0.7, rendered, placements);
           this.requestRender();
           const yieldStarted = performance.now();
           await yieldFrame();
@@ -594,6 +664,12 @@ export class ModelViewer {
       shininess: Math.max(0, Math.min(200, finiteNumber(raw.shininess, 24))),
       opacity, transparent: opacity < 1, depthWrite: opacity >= 1, side: DoubleSide,
     });
+    if(typeof raw.fallbackCategory==='string'){
+      material.userData.sourceColor=material.color.clone();
+      let hash=0;
+      for(const c of raw.fallbackCategory)hash=(hash*31+c.charCodeAt(0))>>>0;
+      material.userData.categoryColor=new Color().setHSL((hash%360)/360,.53,.59,SRGBColorSpace);
+    }
     this.materials.add(material);
     for (const [key, colorTexture] of [['map', true], ['bumpMap', false]] as const) {
       const path = raw[key];
@@ -716,19 +792,21 @@ export class ModelViewer {
 
   getSelectedIds(): string[] { return [...this.selectedIds]; }
 
-  /** Third-person person walking or first-person free flight; source scale is explicit. */
+  /** First-person walking or free flight; source scale is explicit. */
+  setWalkPerspective(firstPerson: boolean): void { this.navigation.setWalkPerspective(firstPerson); }
+
   setNavigationMode(mode: NavigationMode): boolean {
     if (mode !== 'orbit' && this.navigation.getState().available) this.setMeasurementMode(false);
     return this.navigation.setMode(mode);
   }
 
   getNavigationState(): NavigationState {
-    return { ...this.navigation.getState(), avatarVisible: this.walkAvatar.visible };
+    return this.navigation.getState();
   }
 
   setNavigationUnit(unit: NavigationUnit): void { this.navigation.setUnit(unit); }
   setNavigationSpeed(metersPerSecond: number): void { this.navigation.setSpeed(metersPerSecond); }
-  /** Reference eye height also scales the generated human proportions. */
+  /** Height above the picked walking surface, in metres. */
   setNavigationEyeHeight(meters: number): void { this.navigation.setEyeHeight(meters); }
   resetWalkPlacement(): void { this.navigation.resetWalkPlacement(); }
   pauseNavigation(): void { this.navigation.pause(); }
@@ -906,7 +984,50 @@ export class ModelViewer {
     return { min: box.min.clone().add(this.center).toArray() as WorldBox['min'], max: box.max.clone().add(this.center).toArray() as WorldBox['max'] };
   }
 
-  setSectionBox(box: WorldBox | null): void {
+  setCategoryFallback(enabled:boolean):void {
+    this.categoryFallback=enabled;
+    for(const mat of this.materials)if(mat.userData.sourceColor)
+      mat.color.copy(enabled ? mat.userData.categoryColor : mat.userData.sourceColor);
+    this.requestRender();
+  }
+  categoryFallback=false;
+
+  setDisplay(settings: DisplaySettings): void {
+    const enabled = settings?.enabled === true && !this.bounds.isEmpty();
+    this.display={enabled,quality:settings?.quality==='high'?'high':settings?.quality==='low'?'low':'medium',shadows:settings?.shadows===true,ao:settings?.ao===true};
+    if(enabled){
+      this.presentation ??= new Presentation(this.scene,this.renderer,this.bounds);
+      this.presentation.configure(this.display);
+    } else {this.presentation?.dispose();this.presentation=undefined;}
+    const limit=enabled && this.display.quality==='low'?1:enabled && this.display.quality==='medium'?1.5:2;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,limit));
+    if(this.grid)this.grid.visible=!enabled;
+    for(const batch of this.batches){
+      batch.mesh.castShadow=enabled && this.display.shadows && !batch.mesh.material.transparent;
+      batch.mesh.receiveShadow=enabled && this.display.shadows;
+      if(batch.mesh.castShadow && !batch.mesh.customDepthMaterial){
+        const depth=new MeshDepthMaterial({depthPacking:RGBADepthPacking});
+        depth.onBeforeCompile=batch.mesh.material.onBeforeCompile;
+        depth.customProgramCacheKey=()=> 'bv-shadow-state';
+        batch.mesh.customDepthMaterial=depth;
+      }
+      if(batch.mesh.customDepthMaterial){
+        batch.mesh.customDepthMaterial.clippingPlanes=this.sectionPlanes;
+        batch.mesh.customDepthMaterial.clipIntersection=this.sectionInverted && this.sectionMode==='box';
+        batch.mesh.customDepthMaterial.clipShadows=true;
+      }
+      batch.mesh.material.clipShadows=true;
+    }
+    this.requestRender();
+  }
+
+  getWorldBounds(): WorldBox {
+    return { min: this.bounds.min.clone().add(this.center).toArray(), max: this.bounds.max.clone().add(this.center).toArray() };
+  }
+
+  setSectionBox(box: WorldBox | null, mode: SectionMode = 'box', inverted = false): void {
+    this.sectionMode = ['x','y','z'].includes(mode) ? mode : 'box';
+    this.sectionInverted = inverted === true;
     if (box !== null && (!box || !coordinateTuple(box.min) || !coordinateTuple(box.max) || box.min.some((value, axis) => value > box.max[axis]!)))
       throw new Error('剖切盒坐标无效。');
     this.navigation?.setMode('orbit');
@@ -916,9 +1037,25 @@ export class ModelViewer {
       new Plane(new Vector3(0, 1, 0), -this.sectionBounds.min.y), new Plane(new Vector3(0, -1, 0), this.sectionBounds.max.y),
       new Plane(new Vector3(0, 0, 1), -this.sectionBounds.min.z), new Plane(new Vector3(0, 0, -1), this.sectionBounds.max.z),
     ] : [];
-    for (const material of this.materials) { material.clippingPlanes = this.sectionPlanes; material.needsUpdate = true; }
-    this.sectionHelper.visible = this.sectionBounds !== null;
-    if (this.sectionBounds) this.sectionHelper.box.copy(this.sectionBounds);
+    if (box && this.sectionMode !== 'box') this.sectionPlanes = [this.sectionPlanes[['x','y','z'].indexOf(this.sectionMode) * 2]!];
+    if (this.sectionInverted) this.sectionPlanes.forEach(plane => plane.negate());
+    const intersection = this.sectionInverted && this.sectionMode === 'box';
+    for (const material of this.materials) {
+      const rebuild = material.clippingPlanes?.length !== this.sectionPlanes.length || material.clipIntersection !== intersection;
+      material.clippingPlanes = this.sectionPlanes;
+      material.clipIntersection = intersection;
+      if (rebuild) material.needsUpdate = true;
+    }
+    if(this.display?.enabled && this.display.shadows)for(const batch of this.batches){
+      const depth=batch.mesh.customDepthMaterial;
+      if(depth){depth.clippingPlanes=this.sectionPlanes;depth.clipIntersection=intersection;}
+    }
+    this.sectionHelper.visible = !!box;
+    if (this.sectionBounds) {
+      this.sectionHelper.box.copy(this.sectionBounds);
+      if (this.sectionMode !== 'box') this.sectionHelper.box.max[this.sectionMode] = this.sectionBounds.min[this.sectionMode];
+    }
+    this.positionSectionHandles();
     this.requestRender();
   }
 
@@ -969,15 +1106,20 @@ export class ModelViewer {
   }
 
   private addMeasurement(point: Vector3): void {
-    if (this.measurementPoints.length === 2) this.measurementPoints = [];
+    if (this.measurementPoints.length >= (this.measurementKind === 'angle' ? 3 : 2)) this.measurementPoints = [];
     this.measurementPoints.push(point.clone());
     this.clearMeasurementVisuals();
     const geometry = new BufferGeometry().setFromPoints(this.measurementPoints);
     this.measurementRoot.add(new Points(geometry, new PointsMaterial({ color: 0xe66012, size: 9, sizeAttenuation: false, depthTest: false })));
-    if (this.measurementPoints.length === 2) this.measurementRoot.add(new Line(geometry.clone(), new LineBasicMaterial({ color: 0xe66012, depthTest: false })));
+    if (this.measurementPoints.length >= 2) this.measurementRoot.add(new Line(geometry.clone(), new LineBasicMaterial({ color: 0xe66012, depthTest: false })));
     this.measurementRoot.renderOrder = 20;
     this.onMeasurementChange?.(this.getMeasurement());
     this.requestRender();
+  }
+
+  captureAuditImage(): string {
+    if(this.presentation)this.presentation.draw(this.camera);else this.renderer.render(this.scene,this.camera);
+    return this.renderer.domElement.toDataURL('image/jpeg',0.78);
   }
 
   captureView(): ViewerViewpoint {
@@ -986,7 +1128,7 @@ export class ModelViewer {
       target: this.controls.target.clone().add(this.center).toArray() as ViewerViewpoint['target'],
       visibleIds: this.getVisibleIds(), selectedIds: this.getSelectedIds(),
       ghostedIds: this.componentIds.filter((_id, index) => this.stateBytes[index * 4] === 128),
-      ghostMode: this.ghostMode, sectionBox: this.getSectionBox() };
+      ghostMode: this.ghostMode, categoryFallback:this.categoryFallback, display: this.display ? {...this.display} : undefined, sectionMode: this.sectionMode, sectionInverted: this.sectionInverted, sectionBox: this.getSectionBox() };
   }
 
   restoreView(view: ViewerViewpoint): void {
@@ -997,7 +1139,9 @@ export class ModelViewer {
       || !Number.isFinite(distanceSquared) || distanceSquared < 1e-18)
       throw new Error('视点数据无效或版本不受支持。');
     this.navigation?.setMode('orbit');
-    this.setSectionBox(view.sectionBox);
+    if(this.categoryFallback || view.categoryFallback)this.setCategoryFallback(view.categoryFallback===true);
+    if(view.display || this.presentation)this.setDisplay(view.display ?? engineering);
+    this.setSectionBox(view.sectionBox, view.sectionMode, view.sectionInverted);
     this.ghostMode = !!view.ghostMode;
     const visible = new Set(view.visibleIds);
     const ghosted = new Set(view.ghostedIds ?? []);
@@ -1063,7 +1207,8 @@ export class ModelViewer {
     this.requestedFrame = requestAnimationFrame(() => {
       this.requestedFrame = 0;
       if (!this.disposed && !this.unavailable) {
-        const draw = () => this.renderer.render(this.scene, this.camera);
+        this.positionSectionHandles();
+        const draw = () => this.presentation ? this.presentation.draw(this.camera) : this.renderer.render(this.scene, this.camera);
         if (this.loadProgress) this.loadProgress.renderFrame(draw);
         else draw();
       }
@@ -1079,15 +1224,18 @@ export class ModelViewer {
   private pointKept(point: Vector3): boolean {
     if (!this.sectionBounds) return true;
     const epsilon = Math.max(this.bounds.getSize(new Vector3()).length() * 1e-8, 1e-9);
+    if (this.sectionMode === 'box' && this.sectionInverted) return this.sectionPlanes.some(plane => plane.distanceToPoint(point) >= -epsilon);
     return this.sectionPlanes.every(plane => plane.distanceToPoint(point) >= -epsilon);
   }
 
-  private pickRay(ray: Ray, maxDistance = Infinity, recordStats = true): { id: string; point: Vector3; normal: Vector3 } | null {
+  private pickRay(ray: Ray, maxDistance = Infinity, recordStats = true): PickHit | null {
     const started = performance.now();
-    const candidates = (this.batchTree?.queryRay(ray, maxDistance) ?? []).map(index => ({ batch: this.batches[index]!, distance: rayBoxDistance(ray, this.batches[index]!.bounds) }))
+    // Before the final spatial index exists, an explicit click can target attached batches.
+    const attached = this.batchTree?.queryRay(ray, maxDistance) ?? this.batches.keys();
+    const candidates = Array.from(attached, index => ({ batch: this.batches[index]!, distance: rayBoxDistance(ray, this.batches[index]!.bounds) }))
       .filter(candidate => candidate.batch.mesh.visible && Number.isFinite(candidate.distance)).sort((a, b) => a.distance - b.distance);
     let nearest = maxDistance;
-    let result: { id: string; point: Vector3; normal: Vector3 } | null = null;
+    let result: PickHit | null = null;
     let batches = 0, triangles = 0;
     for (const { batch, distance } of candidates) {
       if (distance > nearest) break;
@@ -1105,16 +1253,41 @@ export class ModelViewer {
           if (!hit) continue;
           point.copy(hit.point).applyMatrix4(matrix);
           const distance = point.distanceTo(ray.origin);
-          if (distance <= nearest) { nearest = distance; result = { id: this.componentIds[batch.owners[instance.index]!]!, point: point.clone(), normal: hit.normal.clone().applyNormalMatrix(new Matrix3().getNormalMatrix(matrix)) }; }
+          if (distance <= nearest) { nearest = distance; result = { batch, triangle: hit.triangle, matrix, id: this.componentIds[batch.owners[instance.index]!]!, point: point.clone(), normal: hit.normal.clone().applyNormalMatrix(new Matrix3().getNormalMatrix(matrix)) }; }
         }
       } else {
         const hit = batch.triangleIndex.raycast(ray, (triangle, point) => this.isVisible(batch.owners[triangle]!) && this.pointKept(point), nearest);
         triangles += batch.triangleIndex.lastTriangleTests;
-        if (hit) { nearest = hit.distance; result = { id: this.componentIds[batch.owners[hit.triangle]!]!, point: hit.point, normal: hit.normal }; }
+        if (hit) { nearest = hit.distance; result = { batch, triangle: hit.triangle, id: this.componentIds[batch.owners[hit.triangle]!]!, point: hit.point, normal: hit.normal }; }
       }
     }
     if (recordStats) this.lastPick = { batches, triangles, milliseconds: performance.now() - started };
     return result;
+  }
+
+  private snapPoint(hit: PickHit, width: number, height: number): Vector3 | null {
+    if (this.measurementSnap === 'surface') return hit.point;
+    const local = hit.batch.triangleIndex.vertices(hit.triangle);
+    const world = local.map(v => hit.matrix ? v.clone().applyMatrix4(hit.matrix) : v.clone());
+    const normal = local[1]!.clone().sub(local[0]!).cross(local[2]!.clone().sub(local[0]!)).normalize();
+    const mouse = hit.point.clone().project(this.camera);
+    let best: Vector3 | null = null, bestPixels = 16;
+    for (let i = 0; i < 3; i++) {
+      const j = (i + 1) % 3;
+      let point = world[i]!;
+      if (this.measurementSnap === 'edge') {
+        if (!hit.batch.triangleIndex.featureEdge(hit.triangle, local[i]!, local[j]!, normal, hit.matrix ? undefined : hit.batch.owners)) continue;
+        // Use the closest visible segment point to the actual pointer ray, also under perspective.
+        const onEdge = new Vector3();
+        this.raycaster.ray.distanceSqToSegment(point, world[j]!, undefined, onEdge);
+        point = onEdge;
+      }
+      if (!this.pointKept(point)) continue;
+      const projected = point.clone().project(this.camera);
+      const pixels = Math.hypot((projected.x-mouse.x)*width/2,(projected.y-mouse.y)*height/2);
+      if (pixels <= bestPixels) { bestPixels = pixels; best = point; }
+    }
+    return best;
   }
 
   private readonly handlePointerUp = (event: PointerEvent): void => {
@@ -1125,12 +1298,18 @@ export class ModelViewer {
     if (!rect.width || !rect.height) return;
     this.pointer.set((event.clientX - rect.left) / rect.width * 2 - 1, -(event.clientY - rect.top) / rect.height * 2 + 1);
     this.raycaster.setFromCamera(this.pointer, this.camera);
+    const navigation = this.navigation.getState();
+    if (navigation.mode !== 'orbit' && !navigation.needsGroundPlacement) return;
     const hit = this.pickRay(this.raycaster.ray);
     if (this.navigation.getState().needsGroundPlacement) {
       if (hit) this.navigation.placeOnGround(hit);
       return;
     }
-    if (this.measurementMode) { if (hit) this.addMeasurement(hit.point); return; }
+    if (this.measurementMode) {
+      const snapped = hit && this.snapPoint(hit, rect.width, rect.height);
+      if (snapped) this.addMeasurement(snapped); else this.onSnapMiss?.();
+      return;
+    }
     if (hit) this.selectMany([hit.id], event.ctrlKey || event.metaKey ? 'toggle' : 'replace');
     else if (!event.ctrlKey && !event.metaKey) this.select(null);
   };
@@ -1157,6 +1336,9 @@ export class ModelViewer {
     this.navigation?.setModelAvailable(false);
     this.navigation?.setUnit('unknown');
     this.clearWalkAvatar();
+    this.categoryFallback=false;
+    if(this.presentation)this.setDisplay(engineering);
+    this.sectionMode='box'; this.sectionInverted=false;
     if (this.selectedId !== null) this.onSelect(null);
     if (this.selectedIds.size) this.onSelectionChange?.([]);
     this.selectedId = null;
@@ -1173,6 +1355,7 @@ export class ModelViewer {
     for (const batch of this.batches) {
       if (batch.mesh instanceof InstancedMesh) batch.mesh.dispose();
       if (batch.ghostMesh instanceof InstancedMesh) batch.ghostMesh.dispose();
+      batch.mesh.customDepthMaterial?.dispose();
       batch.mesh.geometry.dispose();
       batch.mesh.userData = {};
       if (batch.ghostMesh) batch.ghostMesh.userData = {};
@@ -1215,6 +1398,7 @@ export class ModelViewer {
     this.loadVersion++;
     cancelAnimationFrame(this.requestedFrame);
     this.requestedFrame = 0;
+    this.setSectionHandles(false);
     this.resizeObserver.disconnect();
     this.navigation.dispose();
     this.controls.removeEventListener('change', this.requestRender);

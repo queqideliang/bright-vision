@@ -1,11 +1,11 @@
-import { createQuantityIndex, QUANTITY_DEFINITIONS, QUANTITY_KEYS, summarizeMetricValues } from './quantities.ts';
+import { createQuantityIndex, indexIfcFields, QUANTITY_DEFINITIONS, QUANTITY_KEYS, summarizeMetricValues } from './quantities.ts';
 import type { QuantityComponent, QuantityKey, QuantityMetricSummary } from './quantities.ts';
 import type { BimModel, IfcModelQuantity } from './model.ts';
 
 type RecordData = QuantityComponent & { ifcQuantities?: IfcModelQuantity[] };
 type ModelData = Pick<BimModel, 'name' | 'source'> & { components: readonly RecordData[] };
 type Aggregate = QuantityMetricSummary & { unit: 'm' | 'm2' | 'm3' };
-type NamedQuantity = Aggregate & Pick<IfcModelQuantity, 'group' | 'name' | 'metric'>;
+type NamedQuantity = Aggregate & Pick<IfcModelQuantity, 'group' | 'name' | 'metric' | 'measurementMethod'>;
 export interface ProjectModelFact {
   scope: 'model' | 'category' | 'level' | 'level-category';
   category: string | null;
@@ -31,28 +31,10 @@ const tooLarge = '模型统计资料超过可引用范围，请在源模型中�
 const hasUnsafeLabel = (value: string) => /[\u0000-\u001f\u007f]/u.test(value);
 
 function namedTotals(records: readonly RecordData[]): NamedQuantity[] {
-  const fields = new Map<string, { quantity: IfcModelQuantity; values: Map<string, IfcModelQuantity> }>();
-  for (const record of records) {
-    for (const item of record.ifcQuantities ?? []) {
-      const key = JSON.stringify([item.group, item.name, item.metric]);
-      let field = fields.get(key);
-      if (!field) {
-        if (fields.size >= 64) throw new Error(tooLarge);
-        field = { quantity: item, values: new Map() };
-        fields.set(key, field);
-      }
-      const prior = field.values.get(record.id);
-      // Two relations can reference the same instance quantity. Conflicting
-      // definitions for one product cannot silently become two contributions.
-      if (prior && (prior.value !== item.value || prior.status !== item.status)) {
-        field.values.set(record.id, { ...item, value: null, status: 'invalid' });
-      } else if (!prior) field.values.set(record.id, item);
-    }
-  }
-  return [...fields.values()].map(({ quantity: { name, group, metric }, values }) => {
+  return [...indexIfcFields(records, 64).values()].map(({ definition: { name, group, metric, measurementMethod }, values }) => {
     const sum = summarizeMetricValues([...values.values()], item => item);
     sum.missing += records.length - values.size;
-    return { name, group, metric, unit: QUANTITY_DEFINITIONS[metric].unit, ...sum };
+    return { name, group, metric, ...(measurementMethod ? {measurementMethod} : {}), unit: QUANTITY_DEFINITIONS[metric].unit, ...sum };
   });
 }
 
@@ -146,8 +128,8 @@ export async function buildModelQaDocument(model: ModelData, options: { signal?:
     result.passages.push(passage);
     textLength += passage.text.length;
     for (const item of definitions) {
-      const text = metricText(item.group + '.' + item.name, item) + '。';
-      if (hasUnsafeLabel(item.name) || hasUnsafeLabel(item.group) || text.length > 3500 - base.length) throw new Error(tooLarge);
+      const text = metricText(item.group + '.' + item.name + (item.measurementMethod ? ' (' + item.measurementMethod + ')' : ''), item) + '。';
+      if ([item.name, item.group, item.measurementMethod ?? ''].some(hasUnsafeLabel) || text.length > 3500 - base.length) throw new Error(tooLarge);
       if (passage.text.length + text.length <= 3500) passage.text += text;
       else { result.passages.push({ location, text: base + text }); textLength += base.length; }
       textLength += text.length;

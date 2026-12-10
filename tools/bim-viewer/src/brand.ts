@@ -8,7 +8,7 @@ export const brand = {
   subtitle: '模型查看 · 信息审核',
   subtitleEn: 'Model viewing & review',
   monogram: 'BV',
-  version: '0.10.1',
+  version: '0.10.2',
 };
 
 export function brandPresentation(language: 'zh' | 'en') {

@@ -1,4 +1,4 @@
-import type { BimComponent } from './model.ts';
+import type { BimComponent, IfcModelQuantity } from './model.ts';
 
 export const QUANTITY_KEYS = ['length', 'area', 'volume'] as const;
 export type QuantityKey = typeof QUANTITY_KEYS[number];
@@ -245,6 +245,7 @@ export function summarizeQuantities(components: readonly BimComponent[], languag
 }
 
 export interface QuantityCsvContext {
+  ifcSource?: boolean;
   language: QuantityLanguage;
   modelName: string;
   scope: string;
@@ -252,12 +253,83 @@ export interface QuantityCsvContext {
   quantitySnapshotsExported?: boolean;
 }
 
-function csvCell(value: string | number | null): string {
-  if (value === null) return '""';
-  let text = String(value);
+export function spreadsheetText(value: string): string {
   // Quoting alone does not stop spreadsheet programs evaluating user-controlled formulas.
-  if (typeof value === 'string' && (/^[\s\u0000-\u001f]*[=+\-@]/u.test(text) || /^[\t\r\n]/u.test(text))) text = `'${text}`;
+  return /^[\s\u0000-\u001f]*[=+\-@]/u.test(value) || /^[\t\r\n]/u.test(value) ? `'${value}` : value;
+}
+
+export function csvCell(value: string | number | null): string {
+  const text = typeof value === 'string' ? spreadsheetText(value) : String(value ?? '');
   return `"${text.replaceAll('"', '""')}"`;
+}
+
+export interface IfcQuantityField {
+  definition: IfcModelQuantity;
+  values: Map<string, IfcModelQuantity>;
+  conflicts: Map<string, IfcModelQuantity[]>;
+}
+
+/** Use the same IFC field identity for the visible schedule and project queries. */
+export function indexIfcFields(records: readonly Pick<BimComponent, 'id' | 'ifcQuantities'>[],
+  maxFields = Infinity): Map<string, IfcQuantityField> {
+  const fields = new Map<string, IfcQuantityField>();
+  for (const record of records) {
+    for (const item of record.ifcQuantities ?? []) {
+      const key = JSON.stringify([item.group, item.name, item.metric, item.measurementMethod || '']);
+      let field = fields.get(key);
+      if (!field) {
+        if (fields.size >= maxFields) throw new Error('模型统计资料超过可引用范围，请在源模型中缩小导出范围后重试。');
+        field = { definition: item, values: new Map(), conflicts: new Map() };
+        fields.set(key, field);
+      }
+      const prior = field.values.get(record.id);
+      if (!prior) field.values.set(record.id, item);
+      else if (field.conflicts.has(record.id) || prior.status !== item.status || prior.value !== item.value ||
+        (prior.quantityId !== undefined && item.quantityId !== undefined && prior.quantityId !== item.quantityId)) {
+        // The field resolves to competing source quantities on this occurrence.
+        const originals = field.conflicts.get(record.id) ?? [prior];
+        if (!originals.some(q => q === item || (item.quantityId !== undefined && q.quantityId === item.quantityId))) originals.push(item);
+        field.conflicts.set(record.id, originals);
+        field.values.set(record.id, { ...prior, rawValue: null, sourceUnit: null, value: null, status: 'invalid' });
+      }
+    }
+  }
+  return fields;
+}
+
+export function ifcFieldTotal(field: IfcQuantityField, ids: readonly string[]): QuantityMetricSummary {
+  return summarizeMetricValues(ids, id => field.values.get(id) ?? { value: null, status: 'missing' });
+}
+
+export function ifcFieldCsv(rows: readonly QuantityRow[], summary: QuantityRow, field: IfcQuantityField, context: QuantityCsvContext): string {
+  const en = context.language === 'en';
+  const { group, name, metric, measurementMethod } = field.definition;
+  const unit = QUANTITY_DEFINITIONS[metric].unit;
+  const lines: (string|number|null)[][] = [
+    [en ? 'Model' : '模型', context.modelName], [en ? 'Scope' : '范围', context.scope],
+    [en ? 'Source' : '来源', 'IFC IfcElementQuantity'], [en ? 'Set' : '数量集', group],
+    [en ? 'Field' : '字段', name], [en ? 'Quantity type' : '数量类型', 'IfcQuantity'+metric[0]!.toUpperCase()+metric.slice(1)],
+    [en ? 'Measurement method' : '计量方法', measurementMethod ?? ''],
+    [en ? 'Grouping' : '分组', context.mode ?? 'component'],
+    [en?'Name':'名称',en?'Category':'类别',en?'Level':'楼层',en?'Objects':'构件数',name+' ('+unit+')',
+      en?'Available':'有效数',en?'Missing':'缺失数',en?'Invalid':'无效数',en?'Unavailable':'单位不可用数',en?'Overflow':'溢出',en?'Component IDs':'构件标识'],
+  ];
+  for (const row of [...rows, summary]) {
+    const sum = ifcFieldTotal(field,row.componentIds);
+    lines.push([row.label,row.category,row.level,row.count,sum.value,sum.available,sum.missing,sum.invalid,sum.unavailable,Number(sum.overflow),
+      row === summary ? '' : row.componentIds.join(', ')]);
+  }
+  lines.push([], [en?'Component ID':'构件标识',en?'Set STEP ID':'数量集 STEP ID',en?'Quantity STEP ID':'数量 STEP ID',
+    en?'Source value':'原始值', en?'Source unit':'原始单位', en?'Unit source':'单位来源', en?'SI factor':'换算系数',
+    name+' ('+unit+')',en?'Status':'状态']);
+  for (const row of rows) for (const id of row.componentIds) {
+    const conflicts = field.conflicts.get(id);
+    for (const q of conflicts ?? [field.values.get(id)]) {
+      lines.push([id,q?.setId ?? null,q?.quantityId ?? null,q?.rawValue ?? null,q?.sourceUnit ?? null,
+        q?.unitSource ?? null,q?.factorToSI ?? null,q?.value ?? null,conflicts ? 'conflict' : q?.status ?? 'missing']);
+    }
+  }
+  return '\ufeff' + lines.map(line => line.map(csvCell).join(',')).join('\r\n') + '\r\n';
 }
 
 /** UTF-8 BOM belongs in the returned text, so browser Blob downloads and direct writes agree. */
@@ -267,9 +339,13 @@ export function quantityCsv(rows: readonly QuantityRow[], context: QuantityCsvCo
     ? { component: 'Component', category: 'Category', level: 'Level' }
     : { component: '构件', category: '类别', level: '楼层' };
   const omitted = context.quantitySnapshotsExported === false && rows.every(item => !item.sources.length);
+  const source = context.ifcSource
+    ? (english ? 'IFC element records (counts only, IFC Qto values not aggregated)' : 'IFC 构件记录（仅计数，未汇总 IFC Qto）')
+    : omitted ? (english ? 'Model component records (quantities omitted from export)' : '模型构件记录（未导出工程量）')
+      : (english ? 'Revit instance built-in parameters; no regional deduction rules' : 'Revit 实例内置参数；未应用地区扣减规则');
   const metadata = english
-    ? [['Model', context.modelName], ['Scope', context.scope], ['Source', omitted ? 'Model component records (quantities omitted from export)' : 'Revit instance built-in parameters; no regional deduction rules'], ['Grouping', modeNames[context.mode ?? 'component']]]
-    : [['模型', context.modelName], ['范围', context.scope], ['来源', omitted ? '模型构件记录（未导出工程量）' : 'Revit 实例内置参数；未应用地区扣减规则'], ['分组', modeNames[context.mode ?? 'component']]];
+    ? [['Model', context.modelName], ['Scope', context.scope], ['Source', source], ['Grouping', modeNames[context.mode ?? 'component']]]
+    : [['模型', context.modelName], ['范围', context.scope], ['来源', source], ['分组', modeNames[context.mode ?? 'component']]];
   const head = english
     ? ['Key', 'Name', 'Category', 'Level', 'Quantity objects', 'Scene records', 'Duplicate source records', 'Component IDs', 'Source elements']
     : ['标识', '名称', '类别', '楼层', '计量对象数', '模型记录数', '重复来源记录数', '构件标识', '来源构件'];

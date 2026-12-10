@@ -24,6 +24,9 @@ let current: { source: SliceSource; name: string; archive: ModelArchive; choices
 const cleanups: (() => Promise<void>)[] = [];
 let workerTimings = new ImportTimings();
 let parseTimings: ImportTimings | undefined;
+let geometryFirst = false;
+let requestedProperty: string | null = null;
+let selectedComponentIndex: number | undefined;
 const timingSnapshot = (): WorkerLoadTimings => ({ worker: workerTimings.snapshot(), parse: parseTimings?.snapshot() });
 async function openArchive(source: SliceSource, name: string, limits: Readonly<ModelLimits>, depth = 0, prefix?: string): Promise<void> {
     if (prefix === undefined) {
@@ -36,19 +39,42 @@ async function openArchive(source: SliceSource, name: string, limits: Readonly<M
       }
     }
     workerTimings.phase('parseModel'); parseTimings = new ImportTimings();
+    let previewSent = false;
     const model = await parseModelZip(source, name,
       progress => self.postMessage({ type: 'progress', ...progress }), limits, prefix,
-      { propertyMode: 'indexed', timings: parseTimings });
+      { propertyMode: 'indexed', timings: parseTimings,
+        onGeometry: geometryFirst ? preview => {
+          const transfer = transferBuffers(preview);
+          workerTimings.count('transferredBuffers', transfer.length);
+          self.postMessage({ type: 'geometry', model: preview }, { transfer });
+          previewSent = true;
+        } : undefined,
+        requestedProperty: () => requestedProperty,
+        selectedComponentIndex: () => selectedComponentIndex,
+        onProperty: (reference, groups) => {
+          requestedProperty = null;
+          self.postMessage({ type: 'selectedProperty', reference, groups });
+        } });
     workerTimings.phase('transferPreparation');
-    const transfer = transferBuffers(model);
+    const transfer = previewSent ? indexedPropertyBuffers(model) : transferBuffers(model);
     workerTimings.count('transferredBuffers', transfer.length);
     workerTimings.phase('temporaryCleanup');
     for (const cleanup of cleanups.splice(0)) await cleanup().catch(() => {});
     workerTimings.finish();
-    self.postMessage({ type: 'loaded', model, timings: timingSnapshot() }, { transfer });
+    if (previewSent) {
+      const quantities = model.components.filter(c => c.quantitySnapshot || c.quantityIssue)
+        .map(c => ({ id: c.id, snapshot: c.quantitySnapshot, issue: c.quantityIssue }));
+      self.postMessage({ type: 'engineering', dictionary: model.parameterDictionary, properties: model.indexedProperties,
+        quantities, warnings: model.warnings, timings: timingSnapshot() }, { transfer });
+    } else self.postMessage({ type: 'loaded', model, timings: timingSnapshot() }, { transfer });
 }
-self.onmessage = async (event: MessageEvent<{ file?: File | { url: string; size: number }; name?: string; type?: 'choose'; index?: number; capacity?: { settings?: CapacitySettings; hardware?: CapacityHardware } }>) => {
+self.onmessage = async (event: MessageEvent<{ file?: File | { url: string; size: number }; name?: string; type?: 'choose' | 'property'; reference?: string; geometryFirst?: boolean; index?: number; capacity?: { settings?: CapacitySettings; hardware?: CapacityHardware } }>) => {
   try {
+    if (event.data.type === 'property') {
+      requestedProperty = event.data.reference ?? null;
+      selectedComponentIndex = event.data.index;
+      return;
+    }
     if (event.data.type === 'choose') {
       workerTimings.phase('validateChoice');
       if (!current) throw new Error('模型列表已失效，请重新打开压缩包。');
@@ -64,6 +90,8 @@ self.onmessage = async (event: MessageEvent<{ file?: File | { url: string; size:
     }
     const file = event.data.file;
     if (!file) throw new Error('未选择模型文件。');
+    geometryFirst = event.data.geometryFirst === true;
+    requestedProperty = null;
     workerTimings = new ImportTimings(); parseTimings = undefined;
     const capacity = resolveModelCapacity(event.data.capacity?.settings, event.data.capacity?.hardware);
     const source: SliceSource = 'url' in file ? {

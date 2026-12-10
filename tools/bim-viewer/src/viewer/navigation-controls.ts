@@ -7,6 +7,7 @@ import {
 import type { GroundSampler, NavigationMode, NavigationState, NavigationSurface, NavigationUnit, WalkObstacleTest } from './navigation.ts';
 
 interface NavigationOptions {
+  focusOnModeChange?: boolean;
   canvas: HTMLCanvasElement;
   camera: PerspectiveCamera;
   orbit: OrbitControls;
@@ -36,6 +37,11 @@ export class NavigationControls {
   private drag: { id: number; x: number; y: number } | null = null;
   private feet: Vector3 | null = null;
   private avatarYaw = 0;
+  private firstPerson = false;
+  setWalkPerspective(firstPerson: boolean): void {
+    this.firstPerson = firstPerson;
+    if (this.mode === 'walk' && this.feet) { this.updateCamera(); this.emit(); }
+  }
   private yaw = 0;
   private pitch = 0;
   private lookDistance = 1;
@@ -70,7 +76,7 @@ export class NavigationControls {
     const reason = !this.hasModel ? 'no-model' : navigationUnitsPerMeter(this.unit) === null ? 'unknown-unit' : null;
     return {
       mode: this.mode, unit: this.unit, speedMetersPerSecond: this.speed, eyeHeightMeters: this.eyeHeight,
-      active: this.active, avatarVisible: this.mode === 'walk' && this.feet !== null,
+      active: this.active, avatarVisible: !this.firstPerson && this.mode === 'walk' && this.feet !== null,
       needsGroundPlacement: this.needsGroundPlacement, groundStatus: this.groundStatus,
       available: reason === null, reason,
     };
@@ -134,7 +140,11 @@ export class NavigationControls {
       camera.near = 0.02 * scale;
       camera.far = Math.max(camera.far, 100 * scale);
       camera.updateProjectionMatrix();
-      if (mode === 'walk') this.pitch = Math.max(-1.15, Math.min(0.12, this.pitch));
+      if (this.options.focusOnModeChange) {
+        this.canvas.focus({ preventScroll: true });
+        this.active = this.document.activeElement === this.canvas;
+      }
+      if (mode === 'walk') this.pitch = this.firstPerson ? 0 : Math.max(-1.15, Math.min(0.12, this.pitch));
       else this.updateCamera();
     }
     this.emit();
@@ -198,7 +208,7 @@ export class NavigationControls {
     this.canvas.focus({ preventScroll: true });
     this.active = this.document.activeElement === this.canvas;
     this.emit();
-    if (event.button !== 2 || this.needsGroundPlacement) return;
+    if ((!this.firstPerson && event.button !== 2) || this.needsGroundPlacement) return;
     event.preventDefault();
     this.drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
     this.canvas.setPointerCapture(event.pointerId);
@@ -208,7 +218,7 @@ export class NavigationControls {
     const drag = this.drag;
     if (!this.active || !drag || drag.id !== event.pointerId || this.mode === 'orbit') return;
     this.yaw -= (event.clientX - drag.x) * 0.003;
-    const limit = this.mode === 'walk' ? { min: -1.15, max: 0.12 } : { min: -1.3, max: 1.3 };
+    const limit = this.mode === 'walk' && !this.firstPerson ? { min: -1.15, max: 0.12 } : { min: -1.3, max: 1.3 };
     this.pitch = Math.max(limit.min, Math.min(limit.max, this.pitch - (event.clientY - drag.y) * 0.003));
     drag.x = event.clientX; drag.y = event.clientY;
     this.updateCamera();
@@ -286,6 +296,14 @@ export class NavigationControls {
     const direction = navigationDirection(this.yaw, this.pitch);
     if (this.mode === 'walk' && this.feet) {
       const scale = navigationUnitsPerMeter(this.unit)!;
+      if (this.firstPerson) {
+        camera.position.copy(this.feet);
+        camera.position.z += this.eyeHeight * scale;
+        orbit.target.copy(camera.position).addScaledVector(direction, scale * 2);
+        camera.lookAt(orbit.target);
+        this.options.onRender();
+        return;
+      }
       this.options.onWalkPosition(this.feet, this.avatarYaw, scale, this.eyeHeight);
       const target = this.feet.clone().add(new Vector3(0, 0, this.eyeHeight * 0.72 * scale));
       const desired = target.clone().addScaledVector(direction, -4 * scale);

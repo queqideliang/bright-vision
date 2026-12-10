@@ -1,3 +1,4 @@
+#quantity-ifc-label[hidden]{display:none}
 .tools-panel.quantity-panel{width:760px;max-width:calc(100% - 24px)}
 #quantity-controls{gap:10px;padding:14px;overflow:auto}
 .quantity-filters{display:grid;grid-template-columns:1fr 1fr auto;gap:12px;align-items:end}

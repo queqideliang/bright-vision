@@ -154,7 +154,7 @@ export interface TriangleHit {
 
 /** Exact two-sided ray/triangle tests after a triangle-level broad phase. */
 export class TriangleIndex {
-  private readonly tree: BoundsTree;
+  private tree?: BoundsTree;
   private readonly positions: ArrayLike<number>;
   private readonly indices: ArrayLike<number>;
   lastTriangleTests = 0;
@@ -163,6 +163,12 @@ export class TriangleIndex {
     this.positions = geometry.getAttribute('position').array;
     if (!geometry.index) throw new Error('Indexed geometry is required.');
     this.indices = geometry.index.array;
+    // Build large trees up front to keep the first pick responsive. Small meshes
+    // only need their triangle tree once a ray has crossed their outer bounds.
+    if (this.indices.length / 3 > 24_000) this.tree = this.buildTree();
+  }
+
+  private buildTree(): BoundsTree {
     const triangleCount = this.indices.length / 3;
     const bounds = new Float32Array(triangleCount * 6);
     for (let triangle = 0; triangle < triangleCount; triangle++) {
@@ -174,15 +180,36 @@ export class TriangleIndex {
         bounds[triangle * 6 + axis + 3] = Math.max(a, b, c);
       }
     }
-    this.tree = new BoundsTree(bounds, 12);
+    return new BoundsTree(bounds, 12);
   }
 
-  get byteLength(): number { return this.tree.byteLength; }
+  vertices(triangle: number): Vector3[] {
+    return [0, 1, 2].map(i => new Vector3().fromArray(this.positions, this.indices[triangle * 3 + i]! * 3));
+  }
+
+  // Suppress the triangulation diagonal of a planar face, including duplicated vertices.
+  featureEdge(triangle: number, a: Vector3, b: Vector3, n: Vector3, owners?: Uint32Array): boolean {
+    const tolerance = Math.max(a.distanceTo(b) * 1e-6, 1e-10);
+    const middle = a.clone().lerp(b, 0.5);
+    const box = new Box3(middle.clone(), middle.clone()).expandByScalar(tolerance);
+    this.tree ??= this.buildTree();
+    for (const other of this.tree.queryBox(box)) {
+      if (other === triangle || (owners && owners[triangle] !== owners[other])) continue;
+      const vertices = this.vertices(other);
+      if (!vertices.some(v => v.distanceTo(a) < tolerance) || !vertices.some(v => v.distanceTo(b) < tolerance)) continue;
+      const [v, w, z] = vertices as [Vector3,Vector3,Vector3];
+      if (Math.abs(w.sub(v).cross(z.sub(v)).normalize().dot(n)) > 0.99999) return false;
+    }
+    return true;
+  }
+
+  get byteLength(): number { return this.tree?.byteLength ?? 0; }
 
   raycast(ray: Ray, accept: (triangle: number, point: Vector3) => boolean, maxDistance = Infinity): TriangleHit | null {
     const a = new Vector3(), b = new Vector3(), c = new Vector3(), point = new Vector3();
     let result: TriangleHit | null = null;
     this.lastTriangleTests = 0;
+    this.tree ??= this.buildTree();
     for (const triangle of this.tree.queryRay(ray, maxDistance)) {
       this.lastTriangleTests++;
       a.fromArray(this.positions, this.indices[triangle * 3]! * 3);

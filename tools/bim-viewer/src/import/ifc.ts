@@ -1,7 +1,7 @@
 import {
-  IfcAPI, IFCPRODUCT, IFCPROJECT, IFCBUILDINGSTOREY, IFCRELDEFINESBYPROPERTIES,
+  IfcAPI, IFCPRODUCT, IFCELEMENT, IFCPROJECT, IFCBUILDINGSTOREY, IFCRELDEFINESBYPROPERTIES,
   IFCRELDEFINESBYTYPE, IFCRELCONTAINEDINSPATIALSTRUCTURE, IFCRELAGGREGATES,
-  IFCRELNESTS, IFCRELASSOCIATESCLASSIFICATION, REF,
+  IFCRELNESTS, IFCRELASSOCIATESCLASSIFICATION, IFCSTYLEDITEM, IFCRELASSOCIATESMATERIAL, IFCINDEXEDCOLOURMAP, REF,
 } from 'web-ifc';
 import { Matrix4 } from 'three';
 import type { BimComponent, BimModel, IfcModelQuantity, LoadProgress, PropertyGroups } from '../model.ts';
@@ -9,7 +9,8 @@ import type { BimComponent, BimModel, IfcModelQuantity, LoadProgress, PropertyGr
 const namedMetricTypes: Readonly<Record<string, IfcModelQuantity['metric'] | undefined>> = {
   IFCQUANTITYLENGTH: 'length', IFCQUANTITYAREA: 'area', IFCQUANTITYVOLUME: 'volume',
 };
-const namedQuantityUnits = { length: ['LENGTHUNIT', 'METRE'], area: ['AREAUNIT', 'SQUARE_METRE'], volume: ['VOLUMEUNIT', 'CUBIC_METRE'] } as const;
+const namedQuantityUnits = { length: ['LENGTHUNIT', 'METRE', 1], area: ['AREAUNIT', 'SQUARE_METRE', 2], volume: ['VOLUMEUNIT', 'CUBIC_METRE', 3] } as const;
+const otherDimensions = ['MassExponent', 'TimeExponent', 'ElectricCurrentExponent', 'ThermodynamicTemperatureExponent', 'AmountOfSubstanceExponent', 'LuminousIntensityExponent'];
 
 export interface IfcImportLimits {
   fileBytes: number;
@@ -170,11 +171,63 @@ export async function parseIfc(bytes: Uint8Array, name: string, options: IfcImpo
     const metresPerUnit = lengthFactor(lengthUnits[0]!);
     if (!Number.isFinite(metresPerUnit) || metresPerUnit < 1e-9 || metresPerUnit > 1e6) throw new Error('IFC 长度单位尺度超出支持范围。');
     const unitLabel = (unit: Line) => [text(unit.Prefix), text(unit.Name) || typeName(unit)].filter(Boolean).join(' ');
-    const projectUnits = Object.fromEntries(unitLines.map(unit => [text(unit.UnitType), unitLabel(unit)]));
+    const projectUnitLines = new Map<string, Line[]>();
+    for (const unit of unitLines) {
+      const key = text(unit.UnitType);
+      const list = projectUnitLines.get(key) ?? [];
+      list.push(unit);
+      projectUnitLines.set(key, list);
+    }
+    const projectUnits = Object.fromEntries([...projectUnitLines].map(([key, lines]) =>
+      [key, lines.length === 1 ? unitLabel(lines[0]!) : '单位不唯一 / ambiguous']));
     const explicitUnit = (value: unknown, fallback?: string) => {
       const id = ref(value); return id ? unitLabel(read(id)) : fallback ?? '未声明单位';
     };
+    type Metric = IfcModelQuantity['metric'];
+    const quantityFactor = (unit: Line, metric: Metric, visited = new Set<number>()): number | null => {
+      const [unitType, siName, power] = namedQuantityUnits[metric];
+      if (text(unit.UnitType) !== unitType || visited.has(unit.expressID) || visited.size > 8) return null;
+      const kind = typeName(unit);
+      if (kind === 'IFCSIUNIT') {
+        const prefix = prefixes[text(unit.Prefix)];
+        return text(unit.Name) === siName && prefix !== undefined ? prefix ** power : null;
+      }
+      const dimId = ref(unit.Dimensions), conversionId = ref(unit.ConversionFactor);
+      if (kind !== 'IFCCONVERSIONBASEDUNIT' || !dimId || !conversionId) return null;
+      const dim = read(dimId);
+      if (typeName(dim) !== 'IFCDIMENSIONALEXPONENTS' || simple(dim.LengthExponent) !== power ||
+          otherDimensions.some(key => simple(dim[key]) !== 0)) return null;
+      const conversion = read(conversionId), amount = simple(conversion.ValueComponent), baseId = ref(conversion.UnitComponent);
+      if (typeName(conversion) !== 'IFCMEASUREWITHUNIT' || !baseId || typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0) return null;
+      // Some exporters use an untyped real for the factor. A dimensioned
+      // measure must agree with the base unit, even when its number looks plausible.
+      const valueKind = record(conversion.ValueComponent) ? conversion.ValueComponent.name : undefined;
+      const scalarFactors = ['IFCREAL', 'IFCINTEGER', 'IFCRATIOMEASURE', 'IFCPOSITIVERATIOMEASURE'];
+      if (!scalarFactors.includes(String(valueKind)) && valueKind !== `IFC${metric.toUpperCase()}MEASURE` &&
+          !(metric === 'length' && (valueKind === 'IFCPOSITIVELENGTHMEASURE' || valueKind === 'IFCNONNEGATIVELENGTHMEASURE'))) return null;
+      visited.add(unit.expressID);
+      const base = quantityFactor(read(baseId), metric, visited);
+      const factor = base === null ? null : amount * base;
+      return factor !== null && Number.isFinite(factor) && factor > 0 ? factor : null;
+    };
+    type QuantityUnit = Pick<IfcModelQuantity, 'unitSource' | 'sourceUnit' | 'factorToSI'>;
+    const quantityUnitCache = new Map<string, QuantityUnit>();
+    const quantityUnit = (metric: Metric, unitId?: number): QuantityUnit => {
+      const key = `${metric}:${unitId ?? 'project'}`;
+      const cached = quantityUnitCache.get(key);
+      if (cached) return cached;
+      const matches = unitId ? [read(unitId)] : projectUnitLines.get(namedQuantityUnits[metric][0]) ?? [];
+      const unit = matches.length === 1 ? matches[0] : undefined;
+      const resolved: QuantityUnit = {
+        unitSource: unitId ? 'explicit' : unit ? 'project' : matches.length ? 'ambiguous' : 'missing',
+        sourceUnit: unit ? unitLabel(unit) : null,
+        factorToSI: unit ? quantityFactor(unit, metric) : null,
+      };
+      quantityUnitCache.set(key, resolved);
+      return resolved;
+    };
     const productIDs = ids(IFCPRODUCT, true);
+    const elementIDs = new Set(ids(IFCELEMENT, true));
     if (!productIDs.length) throw new Error('IFC 中没有可读取的 IfcProduct 实体。');
     if (productIDs.length > limits.products) failBudget('构件数量');
     const components: BimComponent[] = [], componentMap = new Map<number, BimComponent>();
@@ -184,7 +237,7 @@ export async function parseIfc(bytes: Uint8Array, name: string, options: IfcImpo
       const core: Values = dict();
       for (const key of ['GlobalId', 'Name', 'Description', 'ObjectType', 'Tag', 'PredefinedType']) core[key] = scalar(line[key]);
       core.ExpressId = id; core.IfcType = ifcType;
-      const component: BimComponent = { id: String(id), name: text(line.Name) || `${ifcType} #${id}`, category: ifcType,
+      const component: BimComponent = { id: String(id), ifcIsElement: elementIDs.has(id), name: text(line.Name) || `${ifcType} #${id}`, category: ifcType,
         categoryCode: ifcType, family: '', type: '', matrix: identityMatrix, nodeIds: [], levelNames: [],
         properties: { IFC: core }, typeProperties: dict(), familyProperties: dict() };
       components.push(component); componentMap.set(id, component);
@@ -204,17 +257,33 @@ export async function parseIfc(bytes: Uint8Array, name: string, options: IfcImpo
       }
     };
     const definitions = new Map<number, PropertyGroups>();
+    const quantityGroupNames = new Map<number, string>();
     const namedQuantities = new Map<number, IfcModelQuantity[]>();
+    const pressureUnits = new Map<number, NonNullable<BimComponent['ifcPressureUnits']>>();
     const definition = (id: number): PropertyGroups => {
       const cached = definitions.get(id); if (cached) return cached;
       const line = read(id), kind = typeName(line), groups: PropertyGroups = dict(), values: Values = dict(), units: Values = dict();
       const group = text(line.Name) || `${kind} #${id}`;
+      if (kind === 'IFCELEMENTQUANTITY') quantityGroupNames.set(id, group);
       const property = (propertyID: number, depth = 0): unknown => {
         if (depth > 12) throw new Error('IFC 复合属性嵌套超过支持深度。');
         const p = read(propertyID), t = typeName(p), propertyName = text(p.Name) || `#${propertyID}`;
         countValue(propertyName);
         if (p.Unit != null) units[`${group}.${propertyName}`] = explicitUnit(p.Unit);
-        if (t === 'IFCPROPERTYSINGLEVALUE') return scalar(p.NominalValue);
+        if (t === 'IFCPROPERTYSINGLEVALUE') {
+          if (depth === 0 && record(p.NominalValue) && p.NominalValue.name === 'IFCPRESSUREMEASURE') {
+            const unitId = ref(p.Unit);
+            const candidates = unitId ? [read(unitId)] : projectUnitLines.get('PRESSUREUNIT') ?? [];
+            const unit = candidates.length === 1 ? candidates[0] : undefined;
+            const sourceUnit = unit ? unitLabel(unit) : null;
+            const factorToPa = unit && typeName(unit) === 'IFCSIUNIT' && text(unit.Name) === 'PASCAL' && text(unit.UnitType) === 'PRESSUREUNIT'
+              ? prefixes[text(unit.Prefix)] ?? null : null;
+            if (sourceUnit) units[`${group}.${propertyName}`] = sourceUnit;
+            if (!pressureUnits.has(id)) pressureUnits.set(id, dict());
+            pressureUnits.get(id)![JSON.stringify([group,propertyName])] = {sourceUnit,factorToPa};
+          }
+          return scalar(p.NominalValue);
+        }
         if (t === 'IFCPROPERTYENUMERATEDVALUE') return scalar(p.EnumerationValues);
         if (t === 'IFCPROPERTYLISTVALUE') return scalar(p.ListValues);
         if (t === 'IFCPROPERTYBOUNDEDVALUE') return { lower: scalar(p.LowerBoundValue), upper: scalar(p.UpperBoundValue), setPoint: scalar(p.SetPointValue) };
@@ -235,18 +304,15 @@ export async function parseIfc(bytes: Uint8Array, name: string, options: IfcImpo
           units[`${group}.${propertyName}`] = explicitUnit(p.Unit, quantity[1]);
           const value = scalar(p[quantity[0]]);
           const metric = namedMetricTypes[t];
-          if (metric && depth === 0 && kind === 'IFCELEMENTQUANTITY' && (/^Qto_\w+BaseQuantities$/i.test(group) || group === 'BaseQuantities')) {
-            const expected = namedQuantityUnits[metric];
-            const unitId = ref(p.Unit);
-            const matches = unitId ? [read(unitId)] : unitLines.filter(item => text(item.UnitType) === expected[0]);
-            const unit = matches.length === 1 ? matches[0] : undefined;
-            const prefix = unit && text(unit.Prefix);
-            const factor = unit && typeName(unit) === 'IFCSIUNIT' && text(unit.Name) === expected[1] && text(unit.UnitType) === expected[0]
-              ? (!prefix ? 1 : metric === 'length' ? prefixes[prefix] : undefined) : undefined;
-            const normalized = typeof value === 'number' && value >= 0 && factor !== undefined ? value * factor : NaN;
-            const status = factor === undefined ? 'unavailable' : Number.isFinite(normalized) ? 'available' : 'invalid';
+          if (metric && depth === 0 && kind === 'IFCELEMENTQUANTITY') {
+            const unit = quantityUnit(metric, ref(p.Unit));
+            const rawValue = typeof value === 'number' && Number.isFinite(value) ? value : null;
+            const normalized = rawValue !== null && unit.factorToSI != null ? rawValue * unit.factorToSI : null;
+            const status = value == null ? 'missing' : rawValue === null || rawValue < 0 ? 'invalid' :
+              normalized === null ? 'unavailable' : Number.isFinite(normalized) ? 'available' : 'invalid';
             if (!namedQuantities.has(id)) namedQuantities.set(id, []);
-            namedQuantities.get(id)!.push({ group, name: propertyName, metric, status, value: status === 'available' ? normalized : null });
+            namedQuantities.get(id)!.push({ group, name: propertyName, metric, status, value: status === 'available' ? normalized : null,
+              setId: id, quantityId: propertyID, ifcType: t, rawValue, ...unit, measurementMethod: text(line.MethodOfMeasurement) || undefined });
           }
           return value;
         }
@@ -266,23 +332,65 @@ export async function parseIfc(bytes: Uint8Array, name: string, options: IfcImpo
       if (Object.keys(units).length) groups['IFC source units'] = units;
       definitions.set(id, groups); return groups;
     };
-    progress('读取 IFC 属性与原始数量', .23);
-    for (const id of ids(IFCRELDEFINESBYPROPERTIES)) {
-      const relation = read(id);
-      const propertyGroups: PropertyGroups = dict();
-      const instanceQuantities: IfcModelQuantity[] = [];
-      for (const definitionID of refs(relation.RelatingPropertyDefinition)) {
-        merge(propertyGroups, definition(definitionID));
-        for (const item of namedQuantities.get(definitionID) ?? []) instanceQuantities.push(item);
-      }
-      for (const target of refs(relation.RelatedObjects)) {
-        const component = componentMap.get(target);
-        if (component) {
-          merge(component.properties, propertyGroups);
-          if (instanceQuantities.length) component.ifcQuantities = (component.ifcQuantities ?? []).concat(instanceQuantities);
+    const attachDefinitions = (target: PropertyGroups, assigned: Set<number>, component?: BimComponent) => {
+      const seen = new Set<string>(), collisions = new Set<string>();
+      for (const id of assigned) {
+        const groups = definition(id);
+        for (const group of Object.keys(groups)) {
+          if (seen.has(group)) collisions.add(group);
+          seen.add(group);
         }
       }
+      for (const id of assigned) {
+        const groups = definitions.get(id)!;
+        const group = quantityGroupNames.get(id);
+        if (component && pressureUnits.has(id)) {
+          const resolved = component.ifcPressureUnits ??= dict();
+          for (const [field,unit] of Object.entries(pressureUnits.get(id)!)) {
+            const old = resolved[field];
+            resolved[field] = old && (old.sourceUnit !== unit.sourceUnit || old.factorToPa !== unit.factorToPa)
+              ? {sourceUnit:null,factorToPa:null} : unit;
+          }
+        }
+        if (component && group) (component.ifcQuantityGroups ??= []).push(collisions.has(group) ? `${group} [#${id}]` : group);
+        if (group && collisions.has(group)) {
+          // Distinct measurement methods may legally assign same-named sets
+          // to one element. Keep their raw properties and unit labels separate.
+          const qualified = `${group} [#${id}]`;
+          const renamed: PropertyGroups = { [qualified]: groups[group]! };
+          const labels = groups['IFC source units'];
+          if (labels) renamed['IFC source units'] = Object.fromEntries(Object.entries(labels).map(([key, label]) =>
+            [qualified + key.slice(group.length), label]));
+          merge(target, renamed);
+        } else merge(target, groups);
+        const quantities = component && namedQuantities.get(id);
+        if (component && quantities?.length) {
+          component.ifcQuantities ??= [];
+          for (const quantity of quantities) { countValue(quantity.quantityId); component.ifcQuantities.push(quantity); }
+        }
+      }
+    };
+    progress('读取 IFC 属性与原始数量', .23);
+    const assignedSets = new Map<number, Set<number>>();
+    for (const id of ids(IFCRELDEFINESBYPROPERTIES)) {
+      const relation = read(id), select = relation.RelatingPropertyDefinition;
+      // IFC4 IfcPropertySetDefinitionSet is a typed aggregate whose web-ifc
+      // representation stores numeric express IDs instead of individual handles.
+      const definitionIds: number[] = record(select) && select.type === REF && Array.isArray(select.value)
+        ? select.value.filter((value): value is number => Number.isSafeInteger(value) && value > 0)
+        : refs(select);
+      for (const target of refs(relation.RelatedObjects)) {
+        if (!componentMap.has(target)) continue;
+        let assigned = assignedSets.get(target);
+        if (!assigned) { assigned = new Set(); assignedSets.set(target, assigned); }
+        for (const definitionId of definitionIds) { countValue(definitionId); assigned.add(definitionId); }
+      }
     }
+    for (const [target, assigned] of assignedSets) {
+      const component = componentMap.get(target)!;
+      attachDefinitions(component.properties, assigned, component);
+    }
+    assignedSets.clear();
     const types = new Map<number, number>(), typeGroups = new Map<number, PropertyGroups>();
     progress('读取 IFC 类型继承与分类', .32);
     for (const id of ids(IFCRELDEFINESBYTYPE)) {
@@ -291,7 +399,7 @@ export async function parseIfc(bytes: Uint8Array, name: string, options: IfcImpo
       let groups = typeGroups.get(typeID);
       if (!groups) {
         groups = { IFC: { ExpressId: typeID, IfcType: api.GetNameFromTypeCode(type.type), GlobalId: scalar(type.GlobalId), Name: scalar(type.Name) } };
-        for (const definitionID of refs(type.HasPropertySets)) merge(groups, definition(definitionID));
+        attachDefinitions(groups, new Set(refs(type.HasPropertySets)));
         typeGroups.set(typeID, groups);
       }
       for (const target of refs(relation.RelatedObjects)) {
@@ -360,6 +468,7 @@ export async function parseIfc(bytes: Uint8Array, name: string, options: IfcImpo
     const model: BimModel = {
       name, units: { length: 'm', source: `IFC placement coordinates; source length unit ${unitLabel(lengthUnits[0]!)}` },
       source: { format: 'IFC', schema: declaredSchema, product: 'web-ifc', exporterVersion: api.GetVersion(), modelName: name,
+        projectGlobalId: text(read(projects[0]!).GlobalId),
         coordinates: 'IFC placement coordinates in metres, Z-up; no map/CRS conversion', matrixLayout: 'column-major', lengthUnit: 'm',
         scope: 'IfcProduct records; IFC property sets, quantities, type inheritance, containment and classifications',
         sourceLengthUnit: unitLabel(lengthUnits[0]!), metresPerSourceUnit: metresPerUnit },
@@ -368,6 +477,30 @@ export async function parseIfc(bytes: Uint8Array, name: string, options: IfcImpo
       stats: { components: components.length, geometries: 0, triangles: 0, nodes: 0 },
     };
     if (options.metadataOnly) return model;
+    // web-ifc supplies a colour per placement, including a default for unstyled solids.
+    // Direct surface styles can also recover transparency lost in tessellation.
+    const styled=new Map<number,number[]>();
+    const visitedStyle=new Set<number>();
+    function surface(id:number,depth=0):number[]|undefined {
+      if(depth>6 || visitedStyle.has(id))return;
+      visitedStyle.add(id);
+      const line=read(id), colour=ref(line.SurfaceColour);
+      if(colour){
+        const rgb=read(colour), values=[rgb.Red,rgb.Green,rgb.Blue].map(v=>Number(simple(v)));
+        const alpha=1-Number(simple(line.Transparency)??0);
+        if([...values,alpha].every(v=>Number.isFinite(v)&&v>=0&&v<=1))return [...values,alpha];
+      }
+      for(const child of refs(line.Styles)){const result=surface(child,depth+1);if(result)return result;}
+      return;
+    }
+    const styleItems=ids(IFCSTYLEDITEM);
+    let hasInheritedStyle=false;
+    const hasIndirect=ids(IFCRELASSOCIATESMATERIAL).length>0 || ids(IFCINDEXEDCOLOURMAP).length>0;
+    for(const id of styleItems){
+      const line=read(id), item=ref(line.Item);
+      if(item){if(typeName(read(item))==='IFCMAPPEDITEM')hasInheritedStyle=true; visitedStyle.clear();const rgba=surface(id);if(rgba)styled.set(item,rgba);}
+    }
+    let unstyled=0,unresolved=0;
     progress('生成 IFC 几何', .47);
     api.StreamAllMeshes(mid, (mesh, index, total) => {
       const component = componentMap.get(mesh.expressID);
@@ -399,10 +532,19 @@ export async function parseIfc(bytes: Uint8Array, name: string, options: IfcImpo
             model.geometries[geometryID] = { id: geometryID, positions, normals, indices };
           } finally { geometry.delete(); }
         }
-        const color = placement.color, colorValues = [color.x, color.y, color.z, color.w];
-        if (!colorValues.every(Number.isFinite)) throw new Error('IFC 材质包含无效颜色。');
-        const materialID = colorValues.join(',');
-        model.materials[materialID] ??= { id: materialID, raw: { color: colorValues.slice(0, 3), opacity: color.w } };
+        const color=placement.color, parsed=[color.x,color.y,color.z,color.w];
+        if(!parsed.every(Number.isFinite)) throw new Error('IFC 材质包含无效颜色。');
+        const source=styled.get(placement.geometryExpressID);
+        const defaultWhite=parsed.every(v=>Math.abs(v-1)<1e-6);
+        const geometryType=api.GetNameFromTypeCode(api.GetLineType(mid,placement.geometryExpressID)).toUpperCase();
+        const directSolid=['IFCEXTRUDEDAREASOLID','IFCREVOLVEDAREASOLID','IFCFACETEDBREP','IFCBLOCK'].includes(geometryType);
+        const missing=!source && defaultWhite && !hasIndirect && (styleItems.length===0 || directSolid && !hasInheritedStyle);
+        const origin=source?'surface-style':missing?'missing':'parsed-appearance';
+        if(missing)unstyled++;else if(!source)unresolved++;
+        const rgba=source && defaultWhite?source:parsed;
+        const materialID=[origin,...rgba,missing?component.category:''].join(':');
+        model.materials[materialID] ??= {id:materialID,raw:{color:rgba.slice(0,3),opacity:rgba[3],
+          ifcAppearance:origin, ...(missing?{fallbackCategory:component.category}:{})}};
         const nodeID = `${component.id}:${i}`;
         if (model.nodes[nodeID]) throw new Error('IFC 几何放置编号重复。');
         const matrix = placement.flatTransformation;
@@ -413,6 +555,8 @@ export async function parseIfc(bytes: Uint8Array, name: string, options: IfcImpo
       }
       if (index % 100 === 0) progress('生成 IFC 几何', .47 + .4 * (index + 1) / Math.max(1, total));
     }, true);
+    if(unstyled)warn('IFC · '+unstyled+' 个几何放置缺少源外观，可在视点面板选择类别着色。');
+    if(unresolved)warn('IFC · '+unresolved+' 个几何放置采用解析器外观，未确认直接表面样式。');
     progress('恢复 IFC 坐标并核对模型', .9);
     const coordinationValues = api.GetCoordinationMatrix(mid);
     if (coordinationValues.length !== 16 || !coordinationValues.every(Number.isFinite)) throw new Error('IFC 协调矩阵无效。');

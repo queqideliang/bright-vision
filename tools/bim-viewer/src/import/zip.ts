@@ -73,6 +73,8 @@ export class ModelArchive {
   private source: ModelSource;
   private limits: Readonly<ArchiveLimits>;
   private readonly timings?: ImportTimings;
+  private fileWindow?: { offset: number; bytes: Uint8Array };
+  private lastReadEnd = -1;
   constructor(source: ModelSource, limits: Readonly<ArchiveLimits>, timings?: ImportTimings) {
     this.source = source; this.limits = limits; this.timings = timings;
     this.size = source instanceof Uint8Array ? source.byteLength : source.size;
@@ -86,11 +88,33 @@ export class ModelArchive {
     if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(length) || offset < 0 || length < 0
       || !Number.isSafeInteger(offset + length) || offset + length > this.size || length > 128 * 1024 * 1024) fail('ZIP 文件记录越界。');
     const started = this.timings?.now();
-    const result = this.source instanceof Uint8Array ? this.source.subarray(offset, offset + length)
-      : new Uint8Array(await this.source.slice(offset, offset + length).arrayBuffer());
+    let result: Uint8Array;
+    let fetched = length;
+    if (this.source instanceof Uint8Array) result = this.source.subarray(offset, offset + length);
+    else if (this.fileWindow && offset >= this.fileWindow.offset
+      && offset + length <= this.fileWindow.offset + this.fileWindow.bytes.length) {
+      const relative = offset - this.fileWindow.offset;
+      result = this.fileWindow.bytes.subarray(relative, relative + length);
+      fetched = 0;
+    } else {
+      // Adjacent local ZIP entries otherwise cost a Blob read for each small header
+      // and shard. Keep one bounded window; remote range sources retain exact reads.
+      const readAhead = this.source instanceof Blob && this.size >= 32 * 1024 ** 2
+        && (this.limits.memoryBytes ?? 0) >= 512 * 1024 ** 2 && this.lastReadEnd >= 0
+        && Math.abs(offset - this.lastReadEnd) <= 64 * 1024 && length < 2 * 1024 ** 2;
+      const end = Math.min(this.size, offset + (readAhead ? 2 * 1024 ** 2 : length));
+      const bytes = new Uint8Array(await this.source.slice(offset, end).arrayBuffer());
+      if (bytes.length !== end - offset) fail('ZIP 分段读取不完整。');
+      if (readAhead) this.fileWindow = { offset, bytes };
+      result = bytes.subarray(0, length);
+      fetched = bytes.length;
+    }
+    this.lastReadEnd = offset + length;
     if (started !== undefined) {
       this.timings!.operation('archiveRead', this.timings!.now() - started);
-      this.timings!.count('archiveReadCalls'); this.timings!.count('archiveReadBytes', result.byteLength);
+      if (fetched) {
+        this.timings!.count('archiveReadCalls'); this.timings!.count('archiveReadBytes', fetched);
+      } else if (length) this.timings!.count('archiveWindowHits');
     }
     if (result.byteLength !== length) fail('ZIP 分段读取不完整。');
     return result;
@@ -198,8 +222,18 @@ export class ModelArchive {
       || (hv.getUint32(22, true) !== 0xffffffff && hv.getUint32(22, true) !== entry.originalSize))) fail('ZIP 本地文件校验记录与中央目录不一致。');
     const start = entry.offset + 30 + nameSize + hv.getUint16(28, true);
     if (!Number.isSafeInteger(start + entry.compressedSize) || start + entry.compressedSize > this.directoryOffset) fail('ZIP 数据范围无效。');
-    let crc = 0xffffffff; let size = 0; let output: Uint8Array[] = [];
-    const accept = (data: Uint8Array) => {
+    // A local extra field can occupy part or all of the prefetched bytes.
+    const prefetched = header.subarray(start - entry.offset);
+    const readBlock = (offset: number) => offset === 0 && prefetched.length ? prefetched
+      : this.read(start + offset, Math.min(1024 * 1024, entry.compressedSize - offset));
+    let native: DecompressionStream | undefined;
+    if (entry.compression === 8 && entry.originalSize >= 512 * 1024 && typeof DecompressionStream !== 'undefined') {
+      try { native = new DecompressionStream('deflate-raw'); } catch { /* Older engines lack raw DEFLATE. */ }
+    }
+    const chunks = native ? this.nativeChunks(native, entry.compressedSize, readBlock)
+      : this.portableChunks(entry, readBlock);
+    let crc = 0xffffffff; let size = 0;
+    for await (const data of chunks) {
       size += data.length;
       if (size > entry.originalSize || size > this.limits.entryBytes) fail('ZIP 实际解压大小超过文件目录。');
       const started = this.timings?.now();
@@ -208,36 +242,63 @@ export class ModelArchive {
         this.timings!.operation('archiveCrc', this.timings!.now() - started);
         this.timings!.count('archiveDecodedBytes', data.length);
       }
-      output.push(data);
-    };
-    const inflater = entry.compression === 8 ? new Inflate(data => accept(data)) : null;
-    const step = 1024 * 1024;
-    // A local extra field can occupy part or all of the prefetched bytes.
-    const prefetched = header.subarray(start - entry.offset);
+      yield data;
+    }
+    if (size !== entry.originalSize) fail('ZIP 实际解压大小与文件目录不一致。');
+    if (((crc ^ 0xffffffff) >>> 0) !== entry.crc) fail('ZIP 文件校验失败，模型包可能损坏。');
+  }
+  private async *nativeChunks(decoder: DecompressionStream, length: number,
+    readBlock: (offset: number) => Uint8Array | Promise<Uint8Array>): AsyncGenerator<Uint8Array> {
+    let offset = 0, cursor = 0;
+    let block: Uint8Array = new Uint8Array();
+    const source = new ReadableStream<BufferSource>({
+      async pull(controller) {
+        if (offset === length) { controller.close(); return; }
+        if (cursor === block.length) { block = await readBlock(offset); cursor = 0; }
+        // Limit the expansion possible in a single decoder write, including for false ZIP sizes.
+        const piece = block.subarray(cursor, cursor + 16 * 1024);
+        controller.enqueue(piece as Uint8Array<ArrayBuffer>);
+        cursor += piece.length; offset += piece.length;
+      },
+    }, { highWaterMark: 0 });
+    const reader = source.pipeThrough(decoder).getReader();
+    this.timings?.count('nativeDeflateEntries');
+    let finished = false;
+    try {
+      while (true) {
+        const started = this.timings?.now();
+        const result = await reader.read();
+        // Wall time waiting for decoded bytes can overlap archive reads and is not CPU time.
+        if (started !== undefined) this.timings!.operation('nativeDeflateReadWait', this.timings!.now() - started);
+        if (result.done) { finished = true; break; }
+        yield result.value;
+      }
+    } finally {
+      if (!finished) await reader.cancel().catch(() => {});
+      reader.releaseLock();
+    }
+  }
+  private async *portableChunks(entry: ZipEntry,
+    readBlock: (offset: number) => Uint8Array | Promise<Uint8Array>): AsyncGenerator<Uint8Array> {
+    let output: Uint8Array[] = [];
+    const inflater = entry.compression === 8 ? new Inflate(data => output.push(data)) : null;
     for (let offset = 0; offset < entry.compressedSize;) {
-      const data = offset === 0 && prefetched.length ? prefetched
-        : await this.read(start + offset, Math.min(step, entry.compressedSize - offset));
+      const data = await readBlock(offset);
       if (inflater) {
         for (let part = 0; part < data.length; part += 16 * 1024) {
           const piece = data.subarray(part, Math.min(part + 16 * 1024, data.length));
-          const started = this.timings?.now(), crcBefore = this.timings?.operationTotal('archiveCrc');
+          const started = this.timings?.now();
           inflater.push(piece, offset + part + piece.length === entry.compressedSize);
-          // Inflate 同步调用 accept/CRC；扣除已单列的 CRC，避免把同一 CPU 时间算两次。
-          if (started !== undefined) this.timings!.operation('archiveInflate',
-            this.timings!.now() - started - (this.timings!.operationTotal('archiveCrc') - crcBefore!));
+          if (started !== undefined) this.timings!.operation('archiveInflate', this.timings!.now() - started);
           for (const chunk of output) yield chunk;
           output = [];
         }
       } else {
-        accept(data);
-        for (const chunk of output) yield chunk;
-        output = [];
+        yield data;
       }
       offset += data.length;
     }
     if (entry.compressedSize === 0 && inflater) inflater.push(new Uint8Array(), true);
     for (const chunk of output) yield chunk;
-    if (size !== entry.originalSize) fail('ZIP 实际解压大小与文件目录不一致。');
-    if (((crc ^ 0xffffffff) >>> 0) !== entry.crc) fail('ZIP 文件校验失败，模型包可能损坏。');
   }
 }
