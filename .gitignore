@@ -4,6 +4,10 @@
 !/.gitattributes
 !/README.md
 !/PRODUCT_GUIDE.md
+!/README.en.md
+!/PRODUCT_GUIDE.en.md
+!/CHANGELOG.md
+!/CHANGELOG.en.md
 !/CONTRIBUTING.md
 !/SECURITY.md
 !/LICENSE

@@ -1,20 +1,26 @@
 # BRIGHT VISION · 崛亮视觉
 
+[English](README.en.md) · [更新日志](CHANGELOG.md)
+
 BRIGHT VISION 是面向建筑与工程交付的开源社区 BIM 工具集，包含 **Revit 导出与计量插件（BV）** 与 **独立本地 BIM 查看器**。模型作者可在 Revit 中导出离线模型包（BV ZIP），接收方无需安装 Revit 即可在桌面端或浏览器查看三维模型、核对属性、筛选剖切、检查交付缺项及导出原始量表；查看器也可直接打开标准 IFC2x3 / IFC4 文件（不能直接读取 RVT 源文件）。
 
-- **在线工作台**　[打开自己的 IFC 或 BV ZIP](https://bim-ai.netlify.app/workbench) · [体验幼儿园和 Copilot](https://bim-ai.netlify.app/workbench?demo=kindergarten&tool=copilot) · [下载独立浏览器 Viewer](https://github.com/queqideliang/bright-vision/releases/tag/web-2026.12.07)
+- **在线工作台**　[打开自己的 IFC 或 BV ZIP](https://bim-ai.netlify.app/workbench) · [体验幼儿园和 Copilot](https://bim-ai.netlify.app/workbench?demo=kindergarten&tool=copilot) · [下载独立浏览器 Viewer](https://github.com/queqideliang/bright-vision/releases)
 - **完整产品说明与使用边界**：[产品说明书（公开版）](PRODUCT_GUIDE.md) · [Revit 插件功能指南](tools/bright-revit-exporter/USER_GUIDE.md)
 
 ## 最新版本下载
 
 | 产品组件 | 最新公开预览版本 | 安装包下载 | 发行说明与校验 |
 |---|---|---|---|
-| **独立 Revit 插件（BV）** | **1.15.7**，含离线 SCV 转换器，39.04 MB | [BV-1.15.7-Setup.exe](https://github.com/queqideliang/bright-vision/releases/download/revit-v1.15.7/BV-1.15.7-Setup.exe) | [发行说明与 SHA-256](https://github.com/queqideliang/bright-vision/releases/tag/revit-v1.15.7) |
-| **Windows 桌面查看器** | **0.10.1**，内含相同的 BV 1.15.7 插件，149.78 MB | [Bright.Vision-0.10.1-Setup.exe](https://github.com/queqideliang/bright-vision/releases/download/viewer-v0.10.1/Bright.Vision-0.10.1-Setup.exe) | [发行说明与 SHA-256](https://github.com/queqideliang/bright-vision/releases/tag/viewer-v0.10.1) |
+| **独立 Revit 插件（BV）** | **1.16.0 预发布**，提供原生土建及机电算量、明细表和 PDF | [BV-1.16.0-Setup.exe](https://github.com/queqideliang/bright-vision/releases/download/revit-v1.16.0/BV-1.16.0-Setup.exe) | [发行说明与 SHA-256](https://github.com/queqideliang/bright-vision/releases/tag/revit-v1.16.0) |
+| **Windows 桌面查看器** | **0.10.1**，内置 BV 1.15.7 插件，149.78 MB | [Bright.Vision-0.10.1-Setup.exe](https://github.com/queqideliang/bright-vision/releases/download/viewer-v0.10.1/Bright.Vision-0.10.1-Setup.exe) | [发行说明与 SHA-256](https://github.com/queqideliang/bright-vision/releases/tag/viewer-v0.10.1) |
 
 在 Revit 内导出 BV ZIP 或 SCV，只需安装独立插件。还要在桌面看模，或希望把已有 BV ZIP 转成 SCV，可直接选择查看器。在安装了 Revit 的电脑上，查看器的“Revit插件 → 安装 / 修复插件”可以为当前 Windows 账户注册随包插件。两个安装包均为开发预览，下载后可使用对应发行页中的 `SHA256SUMS.txt` 核对文件。
 
-## 本次修复与主要功能
+## 本地工程量和版本复核
+
+打开 IFC 或 BV ZIP 后，进入「工程量」，选择来源字段，核对单位、有效构件数与缺失项，再按类别、楼层或构件导出当前范围的 CSV。同一项目的两份 IFC 可以在「版本对比」中选择旧版与新版，按变化筛选并定位到对应版本。工具比较已读取的属性和原始工程量，几何变化另行核查。[操作说明](PRODUCT_GUIDE.md) · [发行附件](https://github.com/queqideliang/bright-vision/releases)
+
+## 既有版本修复与主要功能
 
 ### Revit 插件 1.15.7
 
@@ -36,7 +42,7 @@ BRIGHT VISION 是面向建筑与工程交付的开源社区 BIM 工具集，包�
 
 ## 快速开始
 
-1. 保存工程并退出 Revit。使用平时打开 Revit 的 Windows 账户运行 `BV-1.15.7-Setup.exe`，勾选目标年份，点击“安装插件”并重新打开 Revit。
+1. 保存工程并退出 Revit。使用平时打开 Revit 的 Windows 账户运行上表的独立插件安装包，勾选目标年份，点击“安装插件”并重新打开 Revit。
 2. 进入 **BV → BRIGHT VISION → 本地导出 模型 ZIP**，选择非模板三维视图。需要 SCV 时勾选 **同时导出 SCV（三维与属性）**，再选择输出目录。首次试用可选空文件夹，成功后同一目录中会有同名的 `.zip` 和 `.scv`。
 3. 已有 BV ZIP 的接收方可在桌面查看器打开 ZIP，点击 **导出 GLB / SCV**，选择 SCV，核对源模型长度单位，再依次点击 **生成 SCV** 和 **保存 SCV 文件**。只需看模时，直接打开 ZIP 即可。
 4. **后续更新**：在 Revit 插件中进入 **BV → BRIGHT VISION → 检查更新**，或在桌面查看器中检查更新。客户端仅通过匿名 HTTPS 访问本官方 GitHub 仓库并核对长度与 SHA-256，不上传任何模型或工程文件。

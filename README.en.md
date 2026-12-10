@@ -1,0 +1,15 @@
+# BRIGHT VISION
+
+[中文](README.md) · [User guide](PRODUCT_GUIDE.en.md) · [Changelog](CHANGELOG.en.md)
+
+Open a local IFC or a Revit-exported BV ZIP to inspect geometry, select elements, read properties, measure and section the model. The community tools run on your device. The hosted workbench also provides optional account-based project services and Copilot.
+
+| Download | Version and scope |
+| --- | --- |
+| [Standalone browser Viewer](https://github.com/queqideliang/bright-vision/releases) | Extract the entire Web Viewer ZIP and follow the included startup instructions. |
+| [Revit add-in installer](https://github.com/queqideliang/bright-vision/releases/tag/revit-v1.16.0) | Independent 1.16.0 preview with native civil and MEP quantity reports. |
+| [Windows Desktop installer](https://github.com/queqideliang/bright-vision/releases/tag/viewer-v0.10.1) | Published 0.10.1 preview includes the frozen Revit 1.15.7 component. |
+
+Check the SHA-256 file on the corresponding release page. In Revit, export a BV ZIP through the BV ribbon. In the Viewer, open the ZIP or IFC, inspect source quantities, or select two IFC revisions and inspect their changes. You can also [open your own model](https://bim-ai.netlify.app/workbench) or [try the kindergarten demo](https://bim-ai.netlify.app/workbench?demo=kindergarten).
+
+Community source is licensed under [Apache-2.0](LICENSE). See the [third-party notices](THIRD-PARTY-NOTICES.md) and [community and services policy](COMMUNITY-AND-SERVICES.md). Hosted account services and proprietary dependencies are distributed separately.
