@@ -2,6 +2,8 @@
 
 ## Web 2026.12.11 candidate · Changes since 2026.12.07
 
+- The local assistant now lists components whose only storey entry is the Revit exporter's unassigned group in its missing-data check. Storey browsing retains the source groups.
+
 - Select an IFC source quantity by set, field and dimension. Review units, provenance, coverage and missing entries; export element, category or storey tables to CSV.
 - Compare two IFC revisions locally. Filter additions, removals, changes and identity reviews, locate elements in either revision and export differences or revision bindings. Totals for valid values and deltas for common elements with values on both sides are shown separately.
 - The hosted Operations candidate adds local geometry preview with companion files, asset binding and review of existing project work orders and photos. See the user guide for the scope of the standalone ZIP.

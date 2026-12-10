@@ -34,6 +34,20 @@ function context(components: BimComponent[]): AssistantContext {
   return { model, filtered: components, selected: [], filtering: false, filterDescription: 'All levels · All categories' };
 }
 
+test('missing-data check distinguishes unassigned BV groups from evidenced storeys', () => {
+  const bucket = '未指定楼层', linked = 'Services · 未指定楼层', real = 'Architecture · 未指定楼层';
+  const ctx = context([component('1', {levelNames: [bucket]}), component('2', {levelNames: [linked]}),
+    component('3', {levelNames: [bucket, '1F']}), component('4', {levelNames: [real]})]);
+  ctx.model!.source = {schema: 'Bright.Vision.Model/1', independentExporter: true, linkedModels: true};
+  ctx.model!.levels = [{name: bucket, componentIds: ['1','3']}, {name: linked, componentIds: ['2']},
+    {name: '1F', componentIds: ['3']}, {name: real, elevation: 0, componentIds: ['4']}];
+  const missing = () => new ModelAssistant().query('missing data', ctx, 'all', 'en').rows.find(r => r.label === 'Missing level');
+  assert.deepEqual(missing()?.componentIds, ['1','2']);
+  assert.deepEqual(ctx.model!.components[2]!.levelNames, [bucket, '1F']);
+  ctx.model!.source = {format: 'IFC'};
+  assert.equal(missing(), undefined);
+});
+
 test('finite bilingual grammar accepts documented aliases and exact commands without pretending broad language understanding', () => {
   for (const [question, intent] of [
     ['模型概览', 'summary'], [' MODEL SUMMARY?! ', 'summary'], ['类别数量', 'categories'], ['category counts', 'categories'],

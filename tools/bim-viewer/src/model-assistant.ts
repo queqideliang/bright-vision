@@ -1,4 +1,5 @@
 import type { BimComponent, BimModel, PropertyGroups } from './model.ts';
+import {unassignedStoreyGroups} from './storey-assignment.ts';
 import { createQuantityIndex, QUANTITY_KEYS, type QuantityIndex } from './quantities.ts';
 
 export type AssistantLanguage = 'zh' | 'en';
@@ -225,8 +226,9 @@ export class ModelAssistant {
       reply.summary = t('所选 {0} 条模型记录的标识与属性；最多显示 {1} 行。', { '0': components.length, '1': ASSISTANT_LIMITS.properties });
       if (truncated) reply.notes.push(t('部分所选构件或属性未显示。请减少选择后查询。')); generalSource();
     } else if (parsed.intent === 'missing') {
+      const unassigned = unassignedStoreyGroups(context.model);
       const tests: [string, (component: BimComponent) => boolean][] = [
-        ['缺少类别', component => !component.category.trim()], ['缺少楼层', component => !component.levelNames.some(level => level.trim())],
+        ['缺少类别', component => !component.category.trim()], ['缺少楼层', component => !component.levelNames.some(level => level.trim() && !unassigned.has(level))],
         ['缺少族', component => !component.family.trim()], ['缺少类型', component => !component.type.trim()],
       ];
       for (const [label, isMissing] of tests) {

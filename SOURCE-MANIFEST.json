@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedUtc": "2026-12-10T09:06:14.957Z",
+  "generatedUtc": "2026-12-10T12:11:57.821Z",
   "repository": "queqideliang/bright-vision",
   "releases": {
     "revit": "1.15.7",
@@ -8,7 +8,7 @@
     "web": "2026.12.11"
   },
   "counts": {
-    "files": 491,
+    "files": 492,
     "legalFiles": 5,
     "publicMetadataFiles": 11
   },
@@ -465,8 +465,8 @@
     },
     {
       "path": "tools/bim-viewer/src/model-assistant.ts",
-      "bytes": 25128,
-      "sha256": "86421ecdf0979f6f6d0ff16091b7879b2f42f3c40f80a8e4558e6a3c2f7f1d1f"
+      "bytes": 25281,
+      "sha256": "cabec1d3b129fca81d2a3bbd0a52c26491cc4290039ab59d5d686b2df7f24b6f"
     },
     {
       "path": "tools/bim-viewer/src/model.ts",
@@ -582,6 +582,11 @@
       "path": "tools/bim-viewer/src/staged-model.ts",
       "bytes": 1531,
       "sha256": "302cc0ac3e5a9d8d6d7ae3aee75b0788cdbcb748e79ef4acff15ed2edfa06ba2"
+    },
+    {
+      "path": "tools/bim-viewer/src/storey-assignment.ts",
+      "bytes": 834,
+      "sha256": "4745f6280e0c648ed512f58bc66cc86e2c48b24570776d58354747f36632039e"
     },
     {
       "path": "tools/bim-viewer/src/style.css",
@@ -880,8 +885,8 @@
     },
     {
       "path": "tools/bim-viewer/tests/model-assistant.test.ts",
-      "bytes": 15025,
-      "sha256": "5476c6a77b2abc54c01a8fe2c04c6b2ffd242aa17f2bb715ff563785dc410879"
+      "bytes": 16065,
+      "sha256": "da1105ac559430de5714b6b1e84b71c688d03bc7a4704166a22506391abea605"
     },
     {
       "path": "tools/bim-viewer/tests/model-stream.test.ts",
@@ -2514,13 +2519,13 @@
     },
     {
       "path": "CHANGELOG.en.md",
-      "bytes": 1159,
-      "sha256": "a40c7e38c5afa486a8f8f24db0f410748497728a0630abd84797b4fe4b761c08"
+      "bytes": 1338,
+      "sha256": "e72feb67a1bc99b7d3b8c19378705e01fab38e86aceff486b5f74119cee3a68f"
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 1129,
-      "sha256": "c30e4e3df6ab63648d5527f002b571016a35d87e107d5bc17fc75727ec45f6ac"
+      "bytes": 1284,
+      "sha256": "30413dd5d91266d8a2a1e01f697dab4aa384c1f7bf6f98f9c9a5f88deed4c0a3"
     },
     {
       "path": "CONTRIBUTING.md",
