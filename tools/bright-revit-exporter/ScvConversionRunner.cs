@@ -25,6 +25,10 @@ namespace BrightVision.Export
     internal static class ScvConversionRunner
     {
         private const string Protocol = "BV.SCV.Converter/1";
+        // ZIP32 reserves 0xffffffff for ZIP64. Each GLB/JSON entry also has
+        // an independent raw size guard in the Node streaming writer.
+        internal const long MaximumPackageBytes = 0xfffffffeL;
+        internal const long AutomaticMemoryCeiling = 16L * 1024 * 1024 * 1024;
         private const string Prefix = "Bright.Vision.Converter";
         private static readonly string[] AssetNames = { Prefix + ".node.exe", Prefix + ".cjs", Prefix + ".LICENSE" };
         [DataContract] private sealed class Asset
@@ -71,12 +75,16 @@ namespace BrightVision.Export
 
         internal static ScvConversionResult Convert(string inputZip, string outputScv, long maxOutputBytes, long memoryBytes,
             Func<bool> isCancelled, Action<string> progress)
-        { return ConvertWithDirectory(DirectoryPath, inputZip, outputScv, maxOutputBytes, memoryBytes, isCancelled, progress); }
+        { return Convert(inputZip, outputScv, maxOutputBytes, memoryBytes, isCancelled, progress, false); }
+
+        internal static ScvConversionResult Convert(string inputZip, string outputScv, long maxOutputBytes, long memoryBytes,
+            Func<bool> isCancelled, Action<string> progress, bool fastCompression)
+        { return ConvertWithDirectory(DirectoryPath, inputZip, outputScv, maxOutputBytes, memoryBytes, isCancelled, progress, fastCompression); }
 
         internal static ScvConversionResult ConvertWithDirectory(string converterDirectory, string inputZip, string outputScv,
-            long maxOutputBytes, long memoryBytes, Func<bool> isCancelled, Action<string> progress)
+            long maxOutputBytes, long memoryBytes, Func<bool> isCancelled, Action<string> progress, bool fastCompression = false)
         {
-            if (maxOutputBytes < 1 || maxOutputBytes > Int32.MaxValue || memoryBytes < 1 || memoryBytes > 1024L * 1024 * 1024 * 1024)
+            if (maxOutputBytes < 1 || maxOutputBytes > MaximumPackageBytes || memoryBytes < 1 || memoryBytes > 1024L * 1024 * 1024 * 1024)
                 throw new ArgumentOutOfRangeException("maxOutputBytes", "SCV 输出或内存预算无效。");
             string input = Path.GetFullPath(inputZip), output = Path.GetFullPath(outputScv), parent = Path.GetDirectoryName(output);
             if (!String.Equals(Path.GetExtension(input), ".zip", StringComparison.OrdinalIgnoreCase) || !File.Exists(input)) throw new FileNotFoundException("找不到已导出的 BV ZIP。", input);
@@ -93,7 +101,8 @@ namespace BrightVision.Export
             {
                 string request = Path.Combine(job, "request.json");
                 File.WriteAllText(request, Json.Encode(new Dictionary<string, object> {
-                    { "protocol", Protocol }, { "inputZip", input }, { "maxOutputBytes", maxOutputBytes }, { "memoryBytes", memoryBytes }
+                    { "protocol", Protocol }, { "inputZip", input }, { "maxOutputBytes", maxOutputBytes }, { "memoryBytes", memoryBytes },
+                    { "fastCompression", fastCompression }
                 }), new UTF8Encoding(false));
                 var stages = new Queue<string>(); var errors = new StringBuilder(); object gate = new object();
                 // Prevent the source ZIP changing while the helper reads it.
@@ -129,13 +138,20 @@ namespace BrightVision.Export
                     process.WaitForExit(); // Complete the bounded stdout/stderr event queues.
                     Drain(stages, gate, progress);
                     CheckCancelled(isCancelled);
-                    if (process.ExitCode != 0) throw new InvalidDataException("SCV 转换未完成：" + errors.ToString().Trim());
+                    if (process.ExitCode != 0) {
+                        string detail = errors.ToString().Trim();
+                        if (detail.Contains("Invalid maxOutputBytes")) detail = "转换组件版本过旧，请使用同一安装包内的插件和转换组件。";
+                        else if (detail.Contains("heap out of memory") || detail.Contains("Allocation failed"))
+                            detail = "转换组件可用内存不足。请释放内存后用离线工具转换已导出的 ZIP，或分视图导出。";
+                        if (detail.Length == 0) detail = "转换进程提前退出，退出码 " + process.ExitCode.ToString(CultureInfo.InvariantCulture) + "。请检查内存、磁盘空间及转换组件。";
+                        throw new InvalidDataException("SCV 转换未完成：" + detail);
+                    }
                 }
                 Receipt receipt = ReadJson<Receipt>(Path.Combine(job, "result.json"), 1024 * 1024);
                 string converted = Path.Combine(job, "converted.scv");
                 if (receipt == null || receipt.protocol != Protocol || receipt.status != "complete" || receipt.bytes < 4 || receipt.bytes > maxOutputBytes
-                    || !File.Exists(converted) || new FileInfo(converted).Length != receipt.bytes || !String.Equals(Digest(converted), receipt.sha256, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException("SCV 输出未通过完整性校验，BV ZIP 已保留。");
+                    || !File.Exists(converted) || new FileInfo(converted).Length != receipt.bytes || !String.Equals(Digest(converted, isCancelled, progress), receipt.sha256, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("SCV 输出未通过完整性校验。");
                 using (var stream = File.OpenRead(converted)) {
                     if (stream.ReadByte() != 80 || stream.ReadByte() != 75 || stream.ReadByte() != 3 || stream.ReadByte() != 4) throw new InvalidDataException("SCV 容器标识无效。");
                 }
@@ -155,12 +171,17 @@ namespace BrightVision.Export
                 string resolved = Path.GetFullPath(job);
                 if (String.Equals(Path.GetDirectoryName(resolved), parent, StringComparison.OrdinalIgnoreCase)
                     && Path.GetFileName(resolved).StartsWith(".bv-scv-", StringComparison.Ordinal) && Directory.Exists(resolved)) {
-                    try { Directory.Delete(resolved, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                    // Windows may briefly hold the cancelled child's current
+                    // directory even after WaitForExit has returned.
+                    for (int attempt = 0; attempt < 6 && Directory.Exists(resolved); attempt++) {
+                        if (attempt > 0) System.Threading.Thread.Sleep(25 << (attempt - 1));
+                        try { Directory.Delete(resolved, true); break; } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                    }
                 }
             }
         }
 
-        private static void CheckCancelled(Func<bool> cancelled) { if (cancelled != null && cancelled()) throw new OperationCanceledException("SCV 转换已取消；已完成的 BV ZIP 保留。"); }
+        private static void CheckCancelled(Func<bool> cancelled) { if (cancelled != null && cancelled()) throw new OperationCanceledException("SCV 转换已取消，未发布新的 SCV。"); }
         private static void Drain(Queue<string> stages, object gate, Action<string> report) {
             while (true) { string stage; lock (gate) { if (stages.Count == 0) return; stage = stages.Dequeue(); } if (report != null) report("正在转换 SCV：" + stage); }
         }
@@ -172,7 +193,23 @@ namespace BrightVision.Export
             using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(text))) return (T)new DataContractJsonSerializer(typeof(T)).ReadObject(stream);
         }
         internal static string Digest(string path) {
-            using (var stream = File.OpenRead(path)) using (var hash = SHA256.Create()) return BitConverter.ToString(hash.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
+            return Digest(path, null, null);
+        }
+        private static string Digest(string path, Func<bool> cancelled, Action<string> progress) {
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan))
+            using (var hash = SHA256.Create()) {
+                byte[] block = new byte[1024 * 1024]; long nextReport = 0; int n;
+                while ((n = stream.Read(block, 0, block.Length)) != 0) {
+                    CheckCancelled(cancelled);
+                    hash.TransformBlock(block, 0, n, block, 0);
+                    if (progress != null && stream.Position >= nextReport) {
+                        progress("正在转换 SCV：核对 SHA-256 " + (stream.Position * 100 / Math.Max(1L, stream.Length)).ToString(CultureInfo.InvariantCulture) + "%");
+                        nextReport = stream.Position + 64L * 1024 * 1024;
+                    }
+                }
+                hash.TransformFinalBlock(new byte[0], 0, 0);
+                return BitConverter.ToString(hash.Hash).Replace("-", "").ToLowerInvariant();
+            }
         }
         // Windows CRT quoting: paths are arguments, never shell expressions.
         internal static string Quote(string value) {

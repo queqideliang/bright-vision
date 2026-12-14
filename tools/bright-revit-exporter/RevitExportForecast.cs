@@ -184,6 +184,7 @@ namespace BrightVision.Revit
                 Add(key, "BV.ExportForecast.Profile/1");
                 // Full exports can continue to use their existing calibrated history.
                 if (!options.FullEngineeringProperties) Add(key, "visible-properties");
+                if (options.ScvOnly) Add(key, options.StoreTemporaryPackage ? "scv-store" : "scv-only");
                 Add(key, ModelIdentity(document));
                 Add(key, document.Application.VersionNumber);
                 Add(key, options.View == null ? "" : options.View.UniqueId);

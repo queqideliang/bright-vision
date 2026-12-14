@@ -1,5 +1,15 @@
 # 更新日志
 
+## Revit 插件 1.17.0 预发布
+
+[独立安装包与校验值](https://github.com/queqideliang/bright-vision/releases/tag/revit-v1.17.0) · [免安装 ZIP 转 SCV 工具](https://github.com/queqideliang/bright-vision/releases/download/revit-v1.17.0/BV-SCV-Offline-1.17.0.zip)
+
+- 在 **BV → BRIGHT VISION → 模型导出 ZIP / SCV** 选择 BV ZIP、双文件或仅 SCV。双文件保留已完成的 ZIP，便于再次转换。仅 SCV 会在输出文件夹暂存 ZIP，结束后清理，不替换同名 ZIP 或 SCV。
+- ZIP 成功、SCV 失败时，完整解压免安装工具，双击 `Bright.Vision.Scv.exe`，选原 BV ZIP 和新的 SCV 文件名。可直接用 Windows x64 本地目录，无需启动 Revit 或另外安装 Node.js。
+- 大模型均衡保留可见属性，精细交付保留原网格并读取完整工程参数，快速预览减少曲面细分并关闭贴图。高级设置可调整工程树、实例预分析、曲面、贴图、压缩与容量。仅 SCV 可在本地 SSD 上启用加速暂存，需要额外磁盘空间。
+- SCV 保存三维与属性明细。重名参数按 `param_details` 和作用域核对。需要 BV 计量快照、工程树、二维附件时选择 ZIP 或双文件，并勾选对应内容。转换预算按可用内存下调，自动最高 16 GiB。ZIP32 单包及单个未压缩条目均须小于 4 GiB，超限请分视图导出。第三方导入另行验证。
+
+
 ## Web 2026.12.11 候选 · 对比 2026.12.07
 
 - 本机助手的缺失项检查会列出仅归入 Revit 导出包“未指定楼层”分组的构件。有实际楼层的构件仍可按楼层浏览。

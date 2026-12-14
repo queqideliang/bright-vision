@@ -60,6 +60,28 @@ test('repeated attributes stream completely while final compressed budget is sma
   }
 });
 
+test('bridge streams fast and compact SCVs to an exclusive private path without raw staging files', async t => {
+  const root = await temp(t), model = createDemoModel();
+  model.components[0].properties['Memo'] = { text: '换层，😀'.repeat(120000) };
+  let compact: Record<string, Uint8Array> | undefined;
+  for (const fastCompression of [false, true]) {
+    const job = await mkdtemp(path.join(root, 'private-'));
+    const file = path.join(job, 'converted.scv');
+    const stages: string[] = [];
+    const result = await streamScvToFile(model, file, { stagedForBridge: true, maxBytes: 0xfffffffe, createdAt: date, fastCompression,
+      onProgress: ({ phase }: { phase: string }) => stages.push(phase) });
+    assert.deepEqual(await readdir(job), ['converted.scv']);
+    assert(stages.indexOf('Streaming SCV ZIP compression') < stages.indexOf('Streaming complete SCV properties to disk'));
+    const bytes = await readFile(file), content = unzipSync(bytes);
+    assert.equal(hash(bytes), result.sha256);
+    assert(result.stats.dataBytes > MiB);
+    if (compact) assert.deepEqual(content, compact); else compact = content;
+    await assert.rejects(streamScvToFile(model, file, { stagedForBridge: true }), /already exists/);
+    assert.equal(hash(await readFile(file)), result.sha256);
+  }
+  await assert.rejects(streamScvToFile(model, path.join(root, 'invalid.scv'), { maxBytes: 0xffffffff }), /compressed SCV size/);
+});
+
 test('streaming shared indexed type records preserves provenance, raw units and distinct type values', async t => {
   const root = await temp(t), model = createDemoModel(), first = model.components[0];
   model.components = Array.from({ length: 3 }, (_, i) => ({ ...first, id: `indexed-${i}`, properties: {}, typeProperties: {}, familyProperties: {},

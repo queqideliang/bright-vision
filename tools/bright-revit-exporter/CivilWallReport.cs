@@ -206,12 +206,12 @@ namespace BrightVision.Civil
             return text.ToString();
         }
 
-        private static void ValidateSources(IEnumerable<CivilElementRecord> sources)
+        internal static void ValidateSources(IEnumerable<CivilElementRecord> sources)
         {
             var uids = new HashSet<string>(StringComparer.Ordinal); var ids = new HashSet<string>(StringComparer.Ordinal);
             foreach (CivilElementRecord source in sources)
                 if (source == null || String.IsNullOrWhiteSpace(source.UniqueId) || String.IsNullOrWhiteSpace(source.ElementId) || !uids.Add(source.UniqueId) || !ids.Add(source.ElementId))
-                    throw new InvalidDataException("原生快照来源身份缺失或重复，未生成墙体归属报表。");
+                    throw new InvalidDataException("原生快照来源身份缺失或重复，无法生成报表。");
         }
         internal static void Validate(CivilWallReportData data) { ValidateData(data); }
         private static void ValidateData(CivilWallReportData data)

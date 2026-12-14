@@ -35,7 +35,7 @@ namespace BrightVision.Export
         private readonly double coordinateScale;
         private readonly Action<GeometryBatch> emit;
         private readonly double[] positions, normals, uv;
-        private readonly int[] indices;
+        private readonly ExactVertexWeld.Workspace weld;
         private double[] transform;
         private string material;
         private double anchorX, anchorY, anchorZ;
@@ -48,7 +48,7 @@ namespace BrightVision.Export
         internal long InputVertices { get; private set; }
         internal long OutputVertices { get; private set; }
         internal double VertexWeldMilliseconds { get { return vertexWeldTicks * 1000.0 / Stopwatch.Frequency; } }
-        internal long RetainedArrayBytes { get { return maximumTriangles * 204L; } }
+        internal long RetainedArrayBytes { get { return maximumTriangles * 192L + weld.RetainedBytes; } }
 
         internal GeometryBatchBuffer(int maximumTriangles, double coordinateScale, Action<GeometryBatch> emit)
         {
@@ -57,7 +57,7 @@ namespace BrightVision.Export
             if (emit == null) throw new ArgumentNullException("emit");
             this.maximumTriangles = maximumTriangles; this.coordinateScale = coordinateScale; this.emit = emit;
             positions = new double[maximumTriangles * 9]; normals = new double[maximumTriangles * 9];
-            uv = new double[maximumTriangles * 6]; indices = new int[maximumTriangles * 3];
+            uv = new double[maximumTriangles * 6]; weld = new ExactVertexWeld.Workspace(maximumTriangles * 3);
         }
 
         internal void Begin(string nextMaterial, double[] nextTransform)
@@ -91,7 +91,7 @@ namespace BrightVision.Export
             positions[target * 3 + 1] = (vertex.Y - anchorY) * coordinateScale;
             positions[target * 3 + 2] = (vertex.Z - anchorZ) * coordinateScale;
             normals[target * 3] = vertex.Nx; normals[target * 3 + 1] = vertex.Ny; normals[target * 3 + 2] = vertex.Nz;
-            uv[target * 2] = vertex.U; uv[target * 2 + 1] = vertex.V; indices[target] = target;
+            uv[target * 2] = vertex.U; uv[target * 2 + 1] = vertex.V;
         }
 
         internal void Flush()
@@ -102,18 +102,14 @@ namespace BrightVision.Export
             matrix[12] += matrix[0] * x + matrix[4] * y + matrix[8] * z;
             matrix[13] += matrix[1] * x + matrix[5] * y + matrix[9] * z;
             matrix[14] += matrix[2] * x + matrix[6] * y + matrix[10] * z;
-            // One trimmed output allocation per emitted batch, never per input
-            // face. Arrays do not alias the buffer, so consumers cannot observe
-            // later reuse. Only one pending segment is retained at any time.
-            double[] outputPositions = new double[triangles * 9], outputNormals = new double[triangles * 9], outputUv = new double[triangles * 6];
-            int[] outputIndices = new int[triangles * 3];
-            Array.Copy(positions, outputPositions, outputPositions.Length); Array.Copy(normals, outputNormals, outputNormals.Length);
-            Array.Copy(uv, outputUv, outputUv.Length); Array.Copy(indices, outputIndices, outputIndices.Length);
+            // Input vertices are always in corner order. Weld the active prefix
+            // directly, without allocating a trimmed intermediate mesh.
+            int inputVertices = triangles * 3;
             long weldStarted = Stopwatch.GetTimestamp();
-            ExactVertexWeld.Mesh welded = ExactVertexWeld.Apply(outputPositions, outputIndices, outputNormals, outputUv);
+            ExactVertexWeld.Mesh welded = weld.Weld(positions, normals, uv, inputVertices);
             vertexWeldTicks += Stopwatch.GetTimestamp() - weldStarted;
             emit(new GeometryBatch(material, matrix, welded.Positions, welded.Indices, welded.Normals, welded.Uv));
-            InputVertices += outputPositions.Length / 3;
+            InputVertices += inputVertices;
             OutputVertices += welded.UniqueVertices;
             triangles = 0; EmittedBatches++;
         }

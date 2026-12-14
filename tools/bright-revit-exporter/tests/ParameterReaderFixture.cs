@@ -162,11 +162,18 @@ internal static class ParameterReaderFixture
         Reject(delegate { RevitParameterReader.CaptureVisibleRecords(element); }, "Visible parameters also respect the element limit.");
     }
 
-    private static int Main()
+    private static int Main(string[] args)
     {
         try
         {
+            if (args.Length > 0 && (args.Length != 1 || args[0] != "--property-profile"))
+                throw new ArgumentException("Expected --property-profile or no arguments.");
             VisibleScopeIntegration();
+            if (args.Length == 1)
+            {
+                Console.WriteLine("{\"result\":\"PASS\",\"case\":\"property-profile\",\"assertions\":" + assertions + ",\"revitExecuted\":false}");
+                return 0;
+            }
             Verify(new[] { P("设计选项", -1013200, StorageType.ElementId, 5L, "主模型"), P("设计选项", -1013201, StorageType.ElementId, -1L) },
                 D("设计选项", "-1", "设计选项 [-1013200]", "主模型"), D());
             Verify(new[] { P("类别", -1140362, StorageType.String, "结构基础"), P("类别", -1140363, StorageType.String, "结构基础") },

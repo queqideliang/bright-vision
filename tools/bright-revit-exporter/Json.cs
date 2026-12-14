@@ -43,7 +43,12 @@ namespace BrightVision.Export
                     double number = doubles[i];
                     if (Double.IsNaN(number) || Double.IsInfinity(number)) throw new InvalidDataException("Non-finite JSON number.");
                     if (i > 0) writer.Write(',');
-                    writer.Write(number.ToString("R", CultureInfo.InvariantCulture));
+                    if (number == 1) writer.Write('1');
+                    else if (number == -1) writer.Write("-1");
+                    // Negative zero must still use the runtime's round-trip
+                    // formatting, which differs across supported frameworks.
+                    else if (BitConverter.DoubleToInt64Bits(number) == 0) writer.Write('0');
+                    else writer.Write(number.ToString("R", CultureInfo.InvariantCulture));
                 }
                 writer.Write(']'); return;
             }
@@ -90,6 +95,15 @@ namespace BrightVision.Export
         private static void String(TextWriter writer, string text)
         {
             writer.Write('"');
+            // Most parameter names and identifiers are plain text. Write them
+            // in one operation while retaining the original escape path below.
+            int at = 0;
+            for (; at < text.Length; at++)
+            {
+                char c = text[at];
+                if (c == '"' || c == '\\' || c < 0x20 || Char.IsSurrogate(c)) break;
+            }
+            if (at == text.Length) { writer.Write(text); writer.Write('"'); return; }
             foreach (char c in text)
             {
                 switch (c)

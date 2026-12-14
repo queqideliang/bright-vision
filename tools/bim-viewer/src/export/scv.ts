@@ -171,7 +171,7 @@ export function createScvDataBuilder(model: BimModel, geometry: ScvGeometryMetad
   const seen = new Set<string>();
   let approximateBytes = 1024;
   let finished = false;
-  function element(component: BimComponent): ScvElement {
+  function makeElement(component: BimComponent): ScvElement {
     if (finished) throw new Error('SCV data builder is already finished.');
     if (!component.id || seen.has(component.id)) throw new Error('Duplicate or empty BV component identity.');
     seen.add(component.id);
@@ -219,9 +219,18 @@ export function createScvDataBuilder(model: BimModel, geometry: ScvGeometryMetad
     }
     if (!familyTypes.has(component.family)) familyTypes.set(component.family, new Set());
     familyTypes.get(component.family)!.add(component.type);
-    approximateBytes += utf8Size(JSON.stringify(element), limit - approximateBytes);
-    checkSize(approximateBytes, limit);
     return element;
+  }
+  function element(component: BimComponent): ScvElement {
+    const row = makeElement(component);
+    approximateBytes += utf8Size(JSON.stringify(row), limit - approximateBytes);
+    checkSize(approximateBytes, limit);
+    return row;
+  }
+  // The disk writer already accounts for every encoded UTF-8 byte, including
+  // the key and separators. Do not stringify and count the same row twice.
+  function serializedElement(component: BimComponent): string {
+    return JSON.stringify(makeElement(component));
   }
   function finish(): ScvData {
   if (finished) throw new Error('SCV data builder is already finished.');
@@ -241,7 +250,7 @@ export function createScvDataBuilder(model: BimModel, geometry: ScvGeometryMetad
   for (const [family, types] of familyTypes) data.families[family] = [...types].sort();
   return data;
   }
-  return { data, element, finish };
+  return { data, element, serializedElement, finish };
 }
 
 /** Constructs the same schema in memory for the browser API. */

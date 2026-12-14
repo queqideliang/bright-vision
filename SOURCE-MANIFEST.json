@@ -1,14 +1,14 @@
 {
   "schemaVersion": 2,
-  "generatedUtc": "2026-12-14T07:24:40.232Z",
+  "generatedUtc": "2026-12-14T11:00:38.237Z",
   "repository": "queqideliang/bright-vision",
   "releases": {
-    "revit": "1.15.7",
+    "revit": "1.17.0",
     "viewer": "0.10.2",
     "web": "2026.12.11"
   },
   "counts": {
-    "files": 493,
+    "files": 500,
     "legalFiles": 5,
     "publicMetadataFiles": 11
   },
@@ -195,8 +195,8 @@
     },
     {
       "path": "tools/bim-viewer/scripts/build-scv-converter.mjs",
-      "bytes": 2610,
-      "sha256": "ecf8710cf493f68ac128810ab2b52d51b4ebf7b7c82b7f0b6f5a69822aba32bd"
+      "bytes": 2621,
+      "sha256": "62c4634015cdf359860bfb31df5f1c103ffab65005e14c0a8f12a13409ccecf0"
     },
     {
       "path": "tools/bim-viewer/scripts/convert-geometry-binary.py",
@@ -205,8 +205,8 @@
     },
     {
       "path": "tools/bim-viewer/scripts/convert-model.mjs",
-      "bytes": 4408,
-      "sha256": "447ea285c16b9ce4fedcc1fe28d7d71f9a7eb426e29f2268b9b6197b82402a94"
+      "bytes": 4764,
+      "sha256": "d54b8885a3067c458f3b70de45bd642138247488ef2b2c66e3113b4c3d4f36bb"
     },
     {
       "path": "tools/bim-viewer/scripts/copy-notices.mjs",
@@ -235,8 +235,8 @@
     },
     {
       "path": "tools/bim-viewer/scripts/revit-convert.mjs",
-      "bytes": 3451,
-      "sha256": "ad22e632ec5a0c5143fad3659838406dc981cfbb581d8253ba2768d5e9b083ca"
+      "bytes": 4614,
+      "sha256": "4ea48985726596d5154294dba935e9b6f0cadc14f3de77ae831d11ddde5d6256"
     },
     {
       "path": "tools/bim-viewer/scripts/revit-payload.mjs",
@@ -260,8 +260,8 @@
     },
     {
       "path": "tools/bim-viewer/scripts/stream-scv.mjs",
-      "bytes": 16159,
-      "sha256": "abca28b3a21847bf1df5b3ecdff1849e609ed62a3364304daf2eee8bf052ac08"
+      "bytes": 16495,
+      "sha256": "658f54b8dbfc9ebc6865ad6023d0fbd0b13086e33068090f420f1c16c012dbef"
     },
     {
       "path": "tools/bim-viewer/scripts/verify-brand.mjs",
@@ -365,8 +365,8 @@
     },
     {
       "path": "tools/bim-viewer/src/export/scv.ts",
-      "bytes": 19646,
-      "sha256": "07c062b5ba6c525f4b0a2515010cabb505b03a2ca15560bb27b4f4eae6231b05"
+      "bytes": 20056,
+      "sha256": "a68d1c6784bd3aa5cbd23dd9fb53ed260580918ad5ad1481112284b61e60b92d"
     },
     {
       "path": "tools/bim-viewer/src/format-export-ui.ts",
@@ -435,8 +435,8 @@
     },
     {
       "path": "tools/bim-viewer/src/import/parse.ts",
-      "bytes": 41030,
-      "sha256": "cb1984d95d347aa363d412590924e152279f483fcbb9eef82758a0b9a1ef434a"
+      "bytes": 41499,
+      "sha256": "58bfbaa8965203c3436703dcbb02ef572c6e2cc7615b9ddf123c3aae5ed60ca0"
     },
     {
       "path": "tools/bim-viewer/src/import/render-budget.ts",
@@ -1030,8 +1030,8 @@
     },
     {
       "path": "tools/bim-viewer/tests/stream-scv.test.ts",
-      "bytes": 14816,
-      "sha256": "0793b59c27984d8ae2e2a8c948e6c46ca48872cd3c6904e6a283e94fb8768124"
+      "bytes": 16245,
+      "sha256": "36d0279f1695ac7dca8c2ec22cea5f7265fb871b796e19230c544da057b27c52"
     },
     {
       "path": "tools/bim-viewer/tests/system-capacity.test.ts",
@@ -1180,8 +1180,8 @@
     },
     {
       "path": "tools/bright-revit-exporter/BUILDING.md",
-      "bytes": 5729,
-      "sha256": "6b556afb0ea0bc9b5cf2be92e1439eff8b9c187f02e39df9b707889fd9843628"
+      "bytes": 6109,
+      "sha256": "cf790cef1ac6f67f878cef40c6697abc2ffc8166b58a032880ddfdf6d31ba3ed"
     },
     {
       "path": "tools/bright-revit-exporter/Benchmark-Exporter.ps1",
@@ -1205,8 +1205,8 @@
     },
     {
       "path": "tools/bright-revit-exporter/Build-Exporter.ps1",
-      "bytes": 13759,
-      "sha256": "e44cdf724d013922fa4c891470dfb5a92f1cc645310657bda05b28bae39bc023"
+      "bytes": 14168,
+      "sha256": "fb1f036cd45613c62b2845694b60a43f25244907d8ac6aee55bdd872a358c2a1"
     },
     {
       "path": "tools/bright-revit-exporter/CIVIL_QUANTITY_ROADMAP.md",
@@ -1300,8 +1300,8 @@
     },
     {
       "path": "tools/bright-revit-exporter/CivilWallReport.cs",
-      "bytes": 27929,
-      "sha256": "e1154b541e3f0653387643e6e86b4111bb4731a01fb4fd325dadf5900832254f"
+      "bytes": 27921,
+      "sha256": "26bd298e556d2ea76f2b11fa5e0236fff320117019dcd703602f571013d17650"
     },
     {
       "path": "tools/bright-revit-exporter/CivilWallRuleTemplates.cs",
@@ -1325,8 +1325,8 @@
     },
     {
       "path": "tools/bright-revit-exporter/ExactVertexWeld.cs",
-      "bytes": 3519,
-      "sha256": "d02b6f0915a4a0487384a0032a3cddc97d5c6de721211504f537b464a4c12aa1"
+      "bytes": 6392,
+      "sha256": "892b675b7eec16f7a552120e12f3dfbaad8a81cbe487eebbad9ed7331fe66781"
     },
     {
       "path": "tools/bright-revit-exporter/ExportAttachments.cs",
@@ -1340,8 +1340,8 @@
     },
     {
       "path": "tools/bright-revit-exporter/ExportCompletionWindow.cs",
-      "bytes": 14301,
-      "sha256": "b0138350e2c6887ec46b001867b8c7b86f4000b226f17b69f8391755a319b6ca"
+      "bytes": 15199,
+      "sha256": "dd9eb1d1e1ca802eac6c0acacb6b3eeb6223dba64ee580e5e43a7ff584826081"
     },
     {
       "path": "tools/bright-revit-exporter/ExportContextGuard.cs",
@@ -1360,18 +1360,18 @@
     },
     {
       "path": "tools/bright-revit-exporter/ExportOptions.cs",
-      "bytes": 2346,
-      "sha256": "23a7e6df1f05ff70004354b74d386abf942f186ae6dfbe4c16221110f0089e22"
+      "bytes": 4474,
+      "sha256": "5e0bc63be2e548d0828576a5cf3802dd8c11a33f8a0ce9d62a0d826abd216eec"
     },
     {
       "path": "tools/bright-revit-exporter/ExportOptionsDialog.cs",
-      "bytes": 34777,
-      "sha256": "e3c8f9a5b235d10b762e0f4c825f68c0b8dc41112569dae92f68e4ef0e0d6dd6"
+      "bytes": 39972,
+      "sha256": "d842fcc5cd75bfa041dfffbb56ab84b5593275f1041a5a82c8b405d3e4d3113a"
     },
     {
       "path": "tools/bright-revit-exporter/ExportProgressWindow.cs",
-      "bytes": 22307,
-      "sha256": "a37b9eaf5bbaa0208c32db979b6db5dd25c89e54e35d99ca82d8707c42bc7bc5"
+      "bytes": 22317,
+      "sha256": "af137f3c8ef6c2bd3dd9db13f2fda84bae4a12461987759bef572e7d76f029db"
     },
     {
       "path": "tools/bright-revit-exporter/ExportStatistics.cs",
@@ -1380,13 +1380,13 @@
     },
     {
       "path": "tools/bright-revit-exporter/ExportTelemetry.cs",
-      "bytes": 13238,
-      "sha256": "84b6ad1c82305d7c16c9d1b3b2a65ade5be0fe560bf9839fcb58b822b324fb61"
+      "bytes": 13256,
+      "sha256": "9fdbe7b0a5bdb26b8c1dced2fee32d373dd95f528b1f895c2c58b3e3f40a92ba"
     },
     {
       "path": "tools/bright-revit-exporter/GeometryBatchBuffer.cs",
-      "bytes": 7628,
-      "sha256": "8a75dba76b9940be626df2b0611e31d3a2aabe161de81fe8d765587472172dfe"
+      "bytes": 7126,
+      "sha256": "404747b31708ed3aba65b6b798af18307bb113155fa2e5f85e40fe9cd17df879"
     },
     {
       "path": "tools/bright-revit-exporter/InstanceGeometryCache.cs",
@@ -1395,8 +1395,8 @@
     },
     {
       "path": "tools/bright-revit-exporter/Json.cs",
-      "bytes": 5109,
-      "sha256": "c916c5121caa16071daef6d823aa20b34a2e74895072552e31dfa0b79f4920ba"
+      "bytes": 5941,
+      "sha256": "f6aca2a207c88329a88f32cb7b5321100e84e8b3bfe61a4293c19586f09d442e"
     },
     {
       "path": "tools/bright-revit-exporter/LocalViewerLauncher.cs",
@@ -1419,6 +1419,16 @@
       "sha256": "12901cef8ad111bca8959cfeecc2d1b91a82b0418844360b0f9860078b789f2f"
     },
     {
+      "path": "tools/bright-revit-exporter/NativeTakeoff.cs",
+      "bytes": 16826,
+      "sha256": "1e5102518401bb72274c2f6e654d1fa8de39585f4df227d26e6e13babb1560a7"
+    },
+    {
+      "path": "tools/bright-revit-exporter/NativeTakeoffWindow.cs",
+      "bytes": 9364,
+      "sha256": "1d69a50d0fd8513c52f5ff2a700da6bd9ab3dbf4414e25bb57e055536bc9bd62"
+    },
+    {
       "path": "tools/bright-revit-exporter/PARAMETER_SHARED_DICTIONARY.md",
       "bytes": 5989,
       "sha256": "41a4e4dc2ab2de147fa2bc34ab2606412cec424f0925a084d329645fdf7f85ca"
@@ -1430,8 +1440,8 @@
     },
     {
       "path": "tools/bright-revit-exporter/PackageWriter.cs",
-      "bytes": 33600,
-      "sha256": "91534691cf50c1ef10d1d81069d5a74f8e81321429d5631af2960e9024ed0ef0"
+      "bytes": 35784,
+      "sha256": "a983566b4b7003f51cd11f04b518668e2f63b3ca9c6a0e86bcfd34c543206470"
     },
     {
       "path": "tools/bright-revit-exporter/ParameterSharedDictionary.cs",
@@ -1440,8 +1450,8 @@
     },
     {
       "path": "tools/bright-revit-exporter/PluginHelpWindow.cs",
-      "bytes": 28300,
-      "sha256": "04ec5c54bb7cc40b171fede8af9737653cc244dfc56372d2e6a4c87040de86a6"
+      "bytes": 30793,
+      "sha256": "8d342c9977852e7e443b3d14e906a3b50716f09d8a2cb191c12a2a694c33c392"
     },
     {
       "path": "tools/bright-revit-exporter/PluginStartupDiagnostics.cs",
@@ -1480,18 +1490,18 @@
     },
     {
       "path": "tools/bright-revit-exporter/README.md",
-      "bytes": 26935,
-      "sha256": "01bfa50b0bc2d8457ad286aaf1ae16400ae5cc9e9ce445473b43f555d0144a70"
+      "bytes": 28348,
+      "sha256": "c722ca801185060ee3106298ca8ae99e4aa2ba77430d5821e79ca8a9deb59f61"
     },
     {
       "path": "tools/bright-revit-exporter/RevitApp.cs",
-      "bytes": 93505,
-      "sha256": "fdda6e1154f44b4e9b37c94739baa9677092cfa635edc0ef52b2c12be55f25f7"
+      "bytes": 95423,
+      "sha256": "2b8f1c7013c5ba7deadeba707811ca69acd7e044cc102b9036aa62524ac29a34"
     },
     {
       "path": "tools/bright-revit-exporter/RevitCivilQuantityReader.cs",
-      "bytes": 23958,
-      "sha256": "6c71f6b733c05ce5e663db65e704c5fbd8b1f4991ff0b5127ce2cfa7c25342b8"
+      "bytes": 23960,
+      "sha256": "7b72d3d001ab17172d70c402bfe2a5ea39da38fd372e7f9eb40dfc3e540efd22"
     },
     {
       "path": "tools/bright-revit-exporter/RevitCivilWallReader.cs",
@@ -1500,8 +1510,8 @@
     },
     {
       "path": "tools/bright-revit-exporter/RevitExportForecast.cs",
-      "bytes": 14073,
-      "sha256": "2cf379d233473d297707fac808a54f721d72d6dcabc95e324435a41f177cc51d"
+      "bytes": 14178,
+      "sha256": "994a5b37f02983b54380938b5ede1027ebc45b5e07920aa7b153a0bf36cbe72b"
     },
     {
       "path": "tools/bright-revit-exporter/RevitInstancePlanner.cs",
@@ -1540,8 +1550,8 @@
     },
     {
       "path": "tools/bright-revit-exporter/ScvConversionRunner.cs",
-      "bytes": 12740,
-      "sha256": "72d1b880889af90e5093149394abcdcd45e66813537afba7776d2c1f2033c11d"
+      "bytes": 15525,
+      "sha256": "51021817363a0761232019a30d7da418d0cc5543463ea090a2c1bbd2cb00382c"
     },
     {
       "path": "tools/bright-revit-exporter/SelectedViewResolver.cs",
@@ -1549,9 +1559,19 @@
       "sha256": "d0d350308bae43a439bd66d7460aae36cf6f64aa8f6d4334964b056bdab23cbc"
     },
     {
+      "path": "tools/bright-revit-exporter/TableReportPdf.cs",
+      "bytes": 5685,
+      "sha256": "bbdf1e3dee6eba4628f047644408cf6096936750bad704140130e39efe5d50dc"
+    },
+    {
+      "path": "tools/bright-revit-exporter/TakeoffTables.cs",
+      "bytes": 8828,
+      "sha256": "23398774a252277b5c6706a605a7235f84514a17b0203957ed55ba385a36c149"
+    },
+    {
       "path": "tools/bright-revit-exporter/USER_GUIDE.md",
-      "bytes": 19808,
-      "sha256": "b1e94abd5c5297f3f471cf41d160864c1c2f5b83a5ebb619388839600dffc5bd"
+      "bytes": 22301,
+      "sha256": "becfde4e7bc01abd266b13328e2989d08dde8b3e9f1acb089ddb76e4aaf07bd0"
     },
     {
       "path": "tools/bright-revit-exporter/UntexturedMaterialCache.cs",
@@ -1589,9 +1609,14 @@
       "sha256": "5b9d0142822804afed4607d823f74f5593194df55038228c933ff2c3c3677d06"
     },
     {
+      "path": "tools/bright-revit-exporter/table-report.css",
+      "bytes": 796,
+      "sha256": "eff4a0e1a41a7a9ae394dac028d2e764a1bf1bd0d5d56cc6ab12304d438d0716"
+    },
+    {
       "path": "tools/bright-revit-exporter/tests/BinaryGeometryWriterFixture.cs",
-      "bytes": 17184,
-      "sha256": "d9484c349b93e5fa030f4613ffd0292ba136c06cdab41e2b5f451ba9fa28e783"
+      "bytes": 20044,
+      "sha256": "0071e0220a3027a7ef4d1060e341be0b76bddaf8ff9135377591374e67edd483"
     },
     {
       "path": "tools/bright-revit-exporter/tests/CivilBasicSampleFixture.cs",
@@ -1725,8 +1750,8 @@
     },
     {
       "path": "tools/bright-revit-exporter/tests/ExportCompletionFixture.cs",
-      "bytes": 8556,
-      "sha256": "5bbec3e55ff17f06ed72ee0828c9debffccb276d6a02b87782cf606d45a22ade"
+      "bytes": 9253,
+      "sha256": "8761518ef5c9fffbb60da077e8e4f9ad765de8ff46807b760a1041eba47041e7"
     },
     {
       "path": "tools/bright-revit-exporter/tests/ExportContextGuardApiStubs.cs",
@@ -1760,8 +1785,8 @@
     },
     {
       "path": "tools/bright-revit-exporter/tests/ExportOptionsUiFixture.cs",
-      "bytes": 21065,
-      "sha256": "04069739162d19306bb8d301a4b0768628a15b482f07b055c10e209cd5012cde"
+      "bytes": 25109,
+      "sha256": "e37af618781470192fd0200211324a078650ec88a4cd907b3b1d58b132552f02"
     },
     {
       "path": "tools/bright-revit-exporter/tests/ExportProgressWindowFixture.cs",
@@ -1775,8 +1800,8 @@
     },
     {
       "path": "tools/bright-revit-exporter/tests/GeometryBatchFixture.cs",
-      "bytes": 13915,
-      "sha256": "767311601f65cfce5951231e2b99f072bbad4f68baa33a5755242b2bc1611361"
+      "bytes": 15633,
+      "sha256": "a5ace2a20997208aca74b4dfdad7fb648b6b22889ddcce51d744343d366a48a6"
     },
     {
       "path": "tools/bright-revit-exporter/tests/InstanceGeometryCacheFixture.cs",
@@ -1825,8 +1850,8 @@
     },
     {
       "path": "tools/bright-revit-exporter/tests/ParameterReaderFixture.cs",
-      "bytes": 22908,
-      "sha256": "34e2b3d2dda979606e14c064927e6b227d13fd9cc467bb726dfdd670685a0f8a"
+      "bytes": 23340,
+      "sha256": "74f434d125cd120e2c5383633ab04378d0efe78958b76f928befdd582e52723e"
     },
     {
       "path": "tools/bright-revit-exporter/tests/ParameterSharedDictionaryFixture.cs",
@@ -1890,8 +1915,8 @@
     },
     {
       "path": "tools/bright-revit-exporter/tests/ScvConversionFixture.cs",
-      "bytes": 5067,
-      "sha256": "d892a8ea8793d7dd1cee22b045e2ce9c506c40ae6da5a05fe27023479b61cd43"
+      "bytes": 6452,
+      "sha256": "f3e2719e221ed70b445b1be22c003667dfdacbc98d224114155177e23361afa7"
     },
     {
       "path": "tools/bright-revit-exporter/tests/SelectedViewApiStubs.cs",
@@ -2115,8 +2140,8 @@
     },
     {
       "path": "tools/bright-revit-exporter/tests/Test-ParameterReader.ps1",
-      "bytes": 3069,
-      "sha256": "5c4d04fcc970f2c319be1e0a5fa281f4132812fad0554412118c42b194b8b100"
+      "bytes": 3177,
+      "sha256": "e7b15de14d13da293afbbd15268a2f98b77bb4fdec8ad8b2d36b2c7503b95b9f"
     },
     {
       "path": "tools/bright-revit-exporter/tests/Test-ParameterSharedDictionary.ps1",
@@ -2379,6 +2404,16 @@
       "sha256": "c9b0dfd5452b35b13f3779a1652d09e0c4d3764f56dd6e966b192a897318e1b4"
     },
     {
+      "path": "tools/bright-revit-exporter/tools/ScvOffline/Build-ScvOffline.ps1",
+      "bytes": 2204,
+      "sha256": "6cac7821ce3d7d5afecbd68bd78a0d6bda5a8d7e60304975fd6fd7cffd623122"
+    },
+    {
+      "path": "tools/bright-revit-exporter/tools/ScvOffline/ScvOffline.cs",
+      "bytes": 7628,
+      "sha256": "87e695837c2dede2d58b6c3a689db2cd1543df954402f9e111488597f281ee2b"
+    },
+    {
       "path": "tools/bright-revit-installer/.gitignore",
       "bytes": 25,
       "sha256": "08f3a0ae771999da5616a3244380e9608da5a5bf1c61bd8db4521b27019ffe70"
@@ -2400,8 +2435,8 @@
     },
     {
       "path": "tools/bright-revit-installer/Build-BrightVisionInstaller.ps1",
-      "bytes": 14186,
-      "sha256": "b661e2f84de50085124df691cd3a817a03552320c60192d1a033de9ca7d9a5b0"
+      "bytes": 14350,
+      "sha256": "d15134e7ce61df5af12abb5b277f0433caa99d992a4684d2ac5a94fb128c0cb2"
     },
     {
       "path": "tools/bright-revit-installer/Collect-BrightVisionDiagnostics.ps1",
@@ -2524,13 +2559,13 @@
     },
     {
       "path": "CHANGELOG.en.md",
-      "bytes": 1338,
-      "sha256": "e72feb67a1bc99b7d3b8c19378705e01fab38e86aceff486b5f74119cee3a68f"
+      "bytes": 2673,
+      "sha256": "4fbb67ffae478e03d8c696e5f0cf81d9c70f92c263bf08ca0d34c8016a5bc9bf"
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 1284,
-      "sha256": "30413dd5d91266d8a2a1e01f697dab4aa384c1f7bf6f98f9c9a5f88deed4c0a3"
+      "bytes": 2697,
+      "sha256": "9e89897eb4c2e7e7f413b3567e0c8ec99533a7bda7eb5089f4b092d69903ceff"
     },
     {
       "path": "CONTRIBUTING.md",
@@ -2539,23 +2574,23 @@
     },
     {
       "path": "PRODUCT_GUIDE.en.md",
-      "bytes": 7305,
-      "sha256": "74de2d6ac597787cf9c6529881db17b5ce271f5467b16979268036f5f73151d3"
+      "bytes": 8640,
+      "sha256": "2efc20fbcbf7942813c548cef28a106adc3003834bea9550f497f615208a4835"
     },
     {
       "path": "PRODUCT_GUIDE.md",
-      "bytes": 17333,
-      "sha256": "c77f379f276cbb0fb80b00765de1a07640286eeb48b86f1c8345d100165feb10"
+      "bytes": 18492,
+      "sha256": "ae92fad10a74ef125db3384c883c9cefe4205f90386ca4c832c6f09430ba6b08"
     },
     {
       "path": "README.en.md",
-      "bytes": 3408,
-      "sha256": "ed933772adb05a802688d2b9520842e8345da207f963839752eadaf1d9297a49"
+      "bytes": 4742,
+      "sha256": "bc0218431e57146017a485546c7d84340d6cc3fe65092bd8d85ebd4dfe6d9030"
     },
     {
       "path": "README.md",
-      "bytes": 10213,
-      "sha256": "c8cdc7762d4370d66a26e1a546a7615dda440a8fe2c38c9ffce3b6b5fd968095"
+      "bytes": 11476,
+      "sha256": "6c91f5e69fddbcd8352078b648f8589409eb4ebff3952f3d994d7e0abc6105e4"
     },
     {
       "path": "SECURITY.md",

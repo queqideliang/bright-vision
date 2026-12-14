@@ -21,30 +21,34 @@ namespace BrightVision.Revit
         internal string Counts;
         internal string Details;
         internal bool ScvRequested;
+        internal bool ScvOnly;
+        internal string StageTiming;
+        internal long? DeliveredBytes { get { return ScvOnly ? (ScvSucceeded ? ScvBytes : null) : ZipBytes; } }
         internal string ScvOutputPath;
         internal long? ScvBytes;
         internal string ScvError;
         internal bool ScvCancelled;
         internal bool ScvSucceeded { get { return ScvRequested && !ScvCancelled && String.IsNullOrEmpty(ScvError) && !String.IsNullOrWhiteSpace(ScvOutputPath) && ScvBytes.HasValue && ScvBytes.Value > 0; } }
-        internal string Headline { get { return !ScvRequested ? "模型 ZIP 已导出" : ScvSucceeded ? "BV ZIP 与 SCV 已导出" : "BV ZIP 已保存，SCV 未完成"; } }
+        internal string Headline { get { return ScvOnly ? (ScvSucceeded ? "SCV 已导出" : "SCV 未完成") : !ScvRequested ? "模型 ZIP 已导出" : ScvSucceeded ? "BV ZIP 与 SCV 已导出" : "BV ZIP 已保存，SCV 未完成"; } }
         internal string ScvStatusText
         {
             get
             {
                 if (!ScvRequested) return "";
+                if (ScvOnly) return ScvSucceeded ? "SCV 已保存，包含三维与属性。未交付 BV ZIP。" : "SCV 未完成。" + ScvError;
                 if (ScvSucceeded) return "SCV 已保存（" + CompactBytes(ScvBytes) + "），包含三维与属性；二维 DWG 附件保留在 BV ZIP 中。";
                 return (ScvCancelled ? "SCV 转换已取消。" : "SCV 转换未成功。") + "BV ZIP 已保存，可点击“打开模型”使用；已有 SCV 文件保持不变。"
                     + (String.IsNullOrWhiteSpace(ScvError) ? "" : "\n原因：" + ScvError);
             }
         }
         internal string DurationText { get { return ((long)Duration.TotalHours).ToString("00", CultureInfo.InvariantCulture) + ":" + Duration.Minutes.ToString("00", CultureInfo.InvariantCulture) + ":" + Duration.Seconds.ToString("00", CultureInfo.InvariantCulture); } }
-        internal double? SizeRatio { get { return Source != null && Source.Bytes.HasValue && Source.Bytes.Value > 0 && ZipBytes.HasValue && ZipBytes.Value >= 0 ? (double?)((double)ZipBytes.Value / Source.Bytes.Value) : null; } }
+        internal double? SizeRatio { get { return Source != null && Source.Bytes.HasValue && Source.Bytes.Value > 0 && DeliveredBytes.HasValue && DeliveredBytes.Value >= 0 ? (double?)((double)DeliveredBytes.Value / Source.Bytes.Value) : null; } }
         internal string RatioText { get { return SizeRatio.HasValue ? (SizeRatio.Value * 100).ToString("0", CultureInfo.InvariantCulture) + "%" : "—"; } }
         internal string ComparisonText
         {
             get
             {
-                SizeComparison comparison = ExportStatistics.Compare(Source == null ? null : Source.Bytes, ZipBytes);
+                SizeComparison comparison = ExportStatistics.Compare(Source == null ? null : Source.Bytes, DeliveredBytes);
                 if (!comparison.ChangePercent.HasValue) return "源大小不可用，无法比较";
                 return (comparison.Direction == "reduced" ? "体积缩减 " : comparison.Direction == "increased" ? "体积增加 " : "体积相同 ") + comparison.ChangePercent.Value.ToString("0.0", CultureInfo.InvariantCulture) + "%";
             }
@@ -56,6 +60,7 @@ namespace BrightVision.Revit
         private readonly TextBlock actionStatus = new TextBlock { TextWrapping = TextWrapping.Wrap };
         internal ExportCompletionWindow(ExportCompletionData data, Action openFolder, Action openModel)
         {
+            onlyScv = data.ScvOnly;
             Title = data.ScvRequested && !data.ScvSucceeded ? "BV · 导出部分完成" : "BV · 模型导出完成"; Icon = Branding.Icon(32);
             Width = 840; Height = 740; MinWidth = 700; MinHeight = 520; MaxHeight = Math.Max(520, SystemParameters.WorkArea.Height - 24);
             FontFamily = new FontFamily("Microsoft YaHei UI"); FontSize = 12; Foreground = Brush(27, 43, 64); Background = Brushes.White; ShowInTaskbar = true; WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -70,13 +75,17 @@ namespace BrightVision.Revit
             Grid summary = new Grid { Margin = new Thickness(0, 4, 0, 14) }; summary.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(280) }); summary.ColumnDefinitions.Add(new ColumnDefinition()); body.Children.Add(summary);
             Grid circle = new Grid { Width = 220, Height = 220, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(4, 8, 0, 0) }; circle.Children.Add(new SizeRing(data.SizeRatio));
             StackPanel center = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
-            center.Children.Add(new TextBlock { Text = data.RatioText, FontSize = 36, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center }); center.Children.Add(new TextBlock { Text = "ZIP 占源 RVT 大小", FontSize = 12, Foreground = Brush(91, 108, 127), Margin = new Thickness(0, 4, 0, 0) }); circle.Children.Add(center); summary.Children.Add(circle);
+            center.Children.Add(new TextBlock { Text = data.RatioText, FontSize = 36, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center }); center.Children.Add(new TextBlock { Text = data.ScvOnly ? "SCV 占源 RVT 大小" : "ZIP 占源 RVT 大小", FontSize = 12, Foreground = Brush(91, 108, 127), Margin = new Thickness(0, 4, 0, 0) }); circle.Children.Add(center); summary.Children.Add(circle);
             StackPanel metrics = new StackPanel(); Grid.SetColumn(metrics, 1); summary.Children.Add(metrics);
             Metric(metrics, "导出耗时", data.DurationText, data.Duration.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture) + " 秒");
             Metric(metrics, "源 RVT 大小", ExportCompletionData.CompactBytes(data.Source == null ? null : data.Source.Bytes), data.Source == null || data.Source.Status != "available" ? "源工程未保存或磁盘大小不可读取" : data.SourceModified ? "磁盘最后保存版本 · 有未保存修改" : "主 RVT 磁盘最后保存版本");
-            Metric(metrics, "模型 ZIP 大小", ExportCompletionData.CompactBytes(data.ZipBytes), data.ComparisonText);
+            Metric(metrics, data.ScvOnly ? "SCV 大小" : "模型 ZIP 大小", ExportCompletionData.CompactBytes(data.DeliveredBytes), data.ComparisonText);
+            if (!String.IsNullOrEmpty(data.StageTiming)) body.Children.Add(new TextBlock { Text = data.StageTiming, Foreground = Brush(39, 86, 125), Margin = new Thickness(0, 0, 0, 8) });
+            if (!data.ScvOnly)
+            {
             body.Children.Add(new TextBlock { Text = "BV ZIP 保存位置", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 4, 0, 4) });
             body.Children.Add(new TextBox { Text = data.OutputPath, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, BorderThickness = new Thickness(0), Background = Brushes.Transparent, Padding = new Thickness(0), Margin = new Thickness(0, 0, 0, 10) });
+            }
             if (data.ScvSucceeded)
             {
                 body.Children.Add(new TextBlock { Text = "SCV 保存位置", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 4, 0, 4) });
@@ -89,14 +98,15 @@ namespace BrightVision.Revit
             Button done = MakeButton("完成", false); done.IsCancel = true; done.Click += delegate { Close(); }; DockPanel.SetDock(done, Dock.Left); buttons.Children.Add(done);
             StackPanel actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
             Button folder = MakeButton("打开文件夹", false); folder.Click += delegate { RunAction(openFolder, data.ScvSucceeded ? "已在文件夹中选中 SCV。" : "已在文件夹中选中模型 ZIP。"); }; actions.Children.Add(folder);
-            Button model = MakeButton("打开模型", true); model.Click += delegate { RunAction(openModel, "已发送到 BRIGHT VISION 查看器。"); }; actions.Children.Add(model);
+            if (!data.ScvOnly) { Button model = MakeButton("打开模型", true); model.Click += delegate { RunAction(openModel, "已发送到 BRIGHT VISION 查看器。"); }; actions.Children.Add(model); }
             buttons.Children.Add(actions);
         }
+        private readonly bool onlyScv;
         private void RunAction(Action action, string success)
         {
             try { action(); actionStatus.Foreground = Brush(37, 112, 76); actionStatus.Text = success; }
             catch (OperationCanceledException) { actionStatus.Foreground = Brush(91, 108, 127); actionStatus.Text = "未选择查看器。模型 ZIP 已保存，可稍后打开。"; }
-            catch (Exception error) { actionStatus.Foreground = Brush(166, 74, 28); actionStatus.Text = "模型 ZIP 已保存，但未能完成打开操作：" + error.Message; }
+            catch (Exception error) { actionStatus.Foreground = Brush(166, 74, 28); actionStatus.Text = (onlyScv ? "SCV 已保存，但未能完成打开操作：" : "模型 ZIP 已保存，但未能完成打开操作：") + error.Message; }
         }
         private static Button MakeButton(string label, bool primary) { return new Button { Content = label, MinWidth = 112, Height = 34, Padding = new Thickness(14, 0, 14, 0), Margin = new Thickness(0, 0, 10, 0), Background = primary ? Brush(36, 104, 184) : Brushes.White, Foreground = primary ? Brushes.White : Brush(36, 104, 184), BorderBrush = Brush(36, 104, 184) }; }
         private static void Metric(Panel parent, string label, string value, string description)

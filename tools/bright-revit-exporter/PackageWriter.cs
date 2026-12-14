@@ -28,7 +28,8 @@ namespace BrightVision.Export
             string encoded = Json.Encode(value);
             owner.RecordSerializationTicks(Stopwatch.GetTimestamp() - started);
             if (encoded.Length > 24 * 1024 * 1024) owner.Limit("单条模型记录过大，无法安全加载");
-            if (records > 0 && (records >= 500 || buffer.Length + encoded.Length > 4 * 1024 * 1024)) Flush();
+            if (records > 0 && (records >= 500 || buffer.Length - 1 + encoded.Length > 4 * 1024 * 1024)) Flush();
+            if (records == 0) buffer.Append(array ? '[' : '{');
             if (records++ > 0) buffer.Append(',');
             if (!array) buffer.Append(Json.Encode(id)).Append(':');
             buffer.Append(encoded);
@@ -37,7 +38,8 @@ namespace BrightVision.Export
         internal void Flush()
         {
             if (records == 0) return;
-            owner.WriteText(folder + "/" + stem + (++chunk).ToString("D5") + ".json", (array ? "[" : "{") + buffer.ToString() + (array ? "]" : "}"));
+            buffer.Append(array ? ']' : '}');
+            owner.WriteText(folder + "/" + stem + (++chunk).ToString("D5") + ".json", buffer.ToString());
             buffer.Clear(); records = 0;
         }
     }
@@ -75,6 +77,10 @@ namespace BrightVision.Export
         private long jsonBytesWritten;
         private long bufferedBinaryGeometryBytes;
         private long serializationTicks, compressionTicks, geometryHashTicks;
+        // Only used within the synchronous export callback. Large exceptional
+        // records do not become the new retained working set.
+        private byte[] geometryScratch;
+        private SHA256 geometryDigest;
         private long recordCount;
         internal string FailureReason { get; private set; }
         internal long WrittenJsonBytes { get { return jsonBytesWritten; } }
@@ -102,10 +108,13 @@ namespace BrightVision.Export
         internal PackageWriter(string path, bool fastCompression) : this(path, fastCompression, ExportCapacityPolicy.Create()) { }
         internal PackageWriter(string path, bool fastCompression, ExportCapacityPolicy capacityPolicy) : this(path, fastCompression, capacityPolicy, false) { }
         internal PackageWriter(string path, bool fastCompression, ExportCapacityPolicy capacityPolicy, bool binaryGeometry)
+            : this(path, fastCompression, capacityPolicy, binaryGeometry, false) { }
+        internal PackageWriter(string path, bool fastCompression, ExportCapacityPolicy capacityPolicy, bool binaryGeometry, bool storeOnly)
         {
             if (capacityPolicy == null) throw new ArgumentNullException("capacityPolicy");
             capacity = capacityPolicy;
-            compression = fastCompression ? CompressionLevel.Fastest : CompressionLevel.Optimal;
+            compression = storeOnly ? CompressionLevel.NoCompression :
+                (fastCompression ? CompressionLevel.Fastest : CompressionLevel.Optimal);
             destination = Path.GetFullPath(path);
             if (!Directory.Exists(Path.GetDirectoryName(destination))) throw new DirectoryNotFoundException("Choose an existing output folder.");
             CheckDiskSpace(0, true);
@@ -124,7 +133,7 @@ namespace BrightVision.Export
 
         internal static Dictionary<string, object> Fields(params object[] pairs)
         {
-            Dictionary<string, object> result = new Dictionary<string, object>(StringComparer.Ordinal);
+            Dictionary<string, object> result = new Dictionary<string, object>(pairs.Length / 2, StringComparer.Ordinal);
             for (int i = 0; i < pairs.Length; i += 2) result.Add((string)pairs[i], pairs[i + 1]);
             return result;
         }
@@ -139,9 +148,38 @@ namespace BrightVision.Export
 
         private static string Hex(byte[] bytes)
         {
-            StringBuilder result = new StringBuilder(bytes.Length * 2);
-            foreach (byte value in bytes) result.Append(value.ToString("x2"));
-            return result.ToString();
+            const string digits = "0123456789abcdef";
+            char[] result = new char[bytes.Length * 2];
+            for (int i = 0; i < bytes.Length; i++)
+            {
+                result[i * 2] = digits[bytes[i] >> 4];
+                result[i * 2 + 1] = digits[bytes[i] & 15];
+            }
+            return new string(result);
+        }
+
+        private static SHA256 GeometryHasher()
+        {
+#if BRIGHT_NET45 || BRIGHT_NET48
+            // .NET Framework defaults to SHA256Managed. Prefer the Windows
+            // provider for the same SHA-256 result on legacy Revit hosts.
+            try { return new SHA256Cng(); }
+            catch (PlatformNotSupportedException) { }
+            catch (CryptographicException) { }
+#endif
+            return SHA256.Create();
+        }
+
+        private byte[] PackingBuffer(int required)
+        {
+            if (required > 4 * 1024 * 1024) return new byte[required];
+            if (geometryScratch == null || geometryScratch.Length < required)
+            {
+                int length = 4096;
+                while (length < required) length *= 2;
+                geometryScratch = new byte[length];
+            }
+            return geometryScratch;
         }
 
         internal string AddGeometry(double[] positions, int[] indices, double[] normals, double[] uv)
@@ -160,7 +198,8 @@ namespace BrightVision.Export
             {
                 // Same byte layout as BinaryWriter, with contiguous copies instead
                 // of hundreds of thousands of individual method calls per mesh.
-                byte[] bytes = packed = new byte[checked(8 + positions.Length * 8 + indices.Length * 4 + normals.Length * 8 + uv.Length * 8)];
+                int length = checked(8 + positions.Length * 8 + indices.Length * 4 + normals.Length * 8 + uv.Length * 8);
+                byte[] bytes = packed = PackingBuffer(length);
                 int offset = 0;
                 Buffer.BlockCopy(BitConverter.GetBytes(positions.Length), 0, bytes, offset, 4); offset += 4;
                 Buffer.BlockCopy(positions, 0, bytes, offset, positions.Length * 8); offset += positions.Length * 8;
@@ -168,7 +207,8 @@ namespace BrightVision.Export
                 Buffer.BlockCopy(indices, 0, bytes, offset, indices.Length * 4); offset += indices.Length * 4;
                 Buffer.BlockCopy(normals, 0, bytes, offset, normals.Length * 8); offset += normals.Length * 8;
                 Buffer.BlockCopy(uv, 0, bytes, offset, uv.Length * 8);
-                using (SHA256 hash = SHA256.Create()) id = "g-" + Hex(hash.ComputeHash(bytes));
+                if (geometryDigest == null) geometryDigest = GeometryHasher();
+                id = "g-" + Hex(geometryDigest.ComputeHash(bytes, 0, length));
             }
             else using (MemoryStream bytes = new MemoryStream())
             using (BinaryWriter writer = new BinaryWriter(bytes))
@@ -249,7 +289,8 @@ namespace BrightVision.Export
             RegisterEntry(name);
             long started = Stopwatch.GetTimestamp();
             ZipArchiveEntry entry = zip.CreateEntry(name, compression);
-            using (StreamWriter writer = new StreamWriter(entry.Open(), new UTF8Encoding(false))) writer.Write(text);
+            int bufferSize = Math.Max(1024, Math.Min(16384, text.Length));
+            using (StreamWriter writer = new StreamWriter(entry.Open(), new UTF8Encoding(false), bufferSize)) writer.Write(text);
             compressionTicks += Stopwatch.GetTimestamp() - started;
             jsonBytesWritten = checked(jsonBytesWritten + bytes);
             CheckZipBudget();
@@ -335,7 +376,7 @@ namespace BrightVision.Export
                 CheckUncompressedBudget(source.Length);
                 CheckDiskSpace(0, true);
                 RegisterEntry(relativePath);
-                ZipArchiveEntry entry = zip.CreateEntry(relativePath, texture ? CompressionLevel.Fastest : compression);
+                ZipArchiveEntry entry = zip.CreateEntry(relativePath, texture && compression != CompressionLevel.NoCompression ? CompressionLevel.Fastest : compression);
                 using (Stream target = entry.Open()) source.CopyTo(target);
                 AssetBytes = checked(AssetBytes + source.Length);
                 AssetCount++;
@@ -385,7 +426,8 @@ namespace BrightVision.Export
             statistics["binaryGeometryBytes"] = BinaryGeometryBytes;
             statistics["assetBytes"] = AssetBytes;
             statistics["exportDataBytes"] = checked(ModelJsonBytes + BinaryGeometryBytes + AssetBytes);
-            statistics["compression"] = compression == CompressionLevel.Fastest ? "fastest" : "optimal";
+            statistics["compression"] = compression == CompressionLevel.NoCompression ? "none" :
+                (compression == CompressionLevel.Fastest ? "fastest" : "optimal");
             statistics["recordSerializationMilliseconds"] = SerializationMilliseconds;
             statistics["zipWriteMilliseconds"] = CompressionMilliseconds;
             statistics["geometryValidationAndHashMilliseconds"] = GeometryHashMilliseconds;
@@ -425,6 +467,8 @@ namespace BrightVision.Export
             finally
             {
                 if (binaryGeometries != null) binaryGeometries.Dispose();
+                if (geometryDigest != null) { geometryDigest.Dispose(); geometryDigest = null; }
+                geometryScratch = null;
                 try { if (!completed && File.Exists(temporary)) File.Delete(temporary); }
                 catch (Exception error)
                 {
@@ -485,9 +529,9 @@ namespace BrightVision.Export
                 if (records > 0 && buffer.Length + recordBytes > TargetBytes) Flush();
                 long additional = recordBytes + (records == 0 ? 16L : 0L);
                 owner.CheckUncompressedBudget(additional);
-                if (buffer == null)
+                if (records == 0)
                 {
-                    buffer = new MemoryStream(Math.Max(TargetBytes, recordBytes + 16));
+                    if (buffer == null) buffer = new MemoryStream(Math.Max(TargetBytes, recordBytes + 16));
                     buffer.Write(Magic, 0, Magic.Length);
                     buffer.Write(new byte[8], 0, 8);
                 }
@@ -523,7 +567,9 @@ namespace BrightVision.Export
                 buffer.Position = 8;
                 using (BinaryWriter writer = new BinaryWriter(buffer, Encoding.UTF8, true)) writer.Write(records);
                 owner.WriteBinaryGeometry("geometries/g" + (++chunk).ToString("D5") + ".bin", buffer.GetBuffer(), length);
-                buffer.Dispose(); buffer = null; records = 0;
+                if (buffer.Capacity > TargetBytes) { buffer.Dispose(); buffer = null; }
+                else buffer.SetLength(0);
+                records = 0;
             }
 
             public void Dispose() { if (buffer != null) { buffer.Dispose(); buffer = null; } }

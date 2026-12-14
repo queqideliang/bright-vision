@@ -15,7 +15,7 @@ BRIGHT VISION 是面向建筑与工程交付的开源社区 BIM 工具集，包�
 
 | 产品组件 | 最新公开预览版本 | 安装包下载 | 发行说明与校验 |
 |---|---|---|---|
-| **独立 Revit 插件（BV）** | **1.16.0 预发布**，提供原生土建及机电算量、明细表和 PDF | [BV-1.16.0-Setup.exe](https://github.com/queqideliang/bright-vision/releases/download/revit-v1.16.0/BV-1.16.0-Setup.exe) | [发行说明与 SHA-256](https://github.com/queqideliang/bright-vision/releases/tag/revit-v1.16.0) |
+| **独立 Revit 插件（BV）** | **1.17.0 预发布**，提供原生土建及机电算量、明细表和 PDF | [BV-1.17.0-Setup.exe](https://github.com/queqideliang/bright-vision/releases/download/revit-v1.17.0/BV-1.17.0-Setup.exe) | [发行说明与 SHA-256](https://github.com/queqideliang/bright-vision/releases/tag/revit-v1.17.0) |
 | **Windows 桌面查看器** | **0.10.1**，内置 BV 1.15.7 插件，149.78 MB | [Bright.Vision-0.10.1-Setup.exe](https://github.com/queqideliang/bright-vision/releases/download/viewer-v0.10.1/Bright.Vision-0.10.1-Setup.exe) | [发行说明与 SHA-256](https://github.com/queqideliang/bright-vision/releases/tag/viewer-v0.10.1) |
 
 在 Revit 内导出 BV ZIP 或 SCV，只需安装独立插件。还要在桌面看模，或希望把已有 BV ZIP 转成 SCV，可直接选择查看器。在安装了 Revit 的电脑上，查看器的“Revit插件 → 安装 / 修复插件”可以为当前 Windows 账户注册随包插件。两个安装包均为开发预览，下载后可使用对应发行页中的 `SHA256SUMS.txt` 核对文件。
@@ -28,7 +28,16 @@ BRIGHT VISION 是面向建筑与工程交付的开源社区 BIM 工具集，包�
 
 ## 既有版本修复与主要功能
 
-### Revit 插件 1.15.7
+## Revit 插件 1.17.0 预发布
+
+[独立安装包与校验值](https://github.com/queqideliang/bright-vision/releases/tag/revit-v1.17.0) · [免安装 ZIP 转 SCV 工具](https://github.com/queqideliang/bright-vision/releases/download/revit-v1.17.0/BV-SCV-Offline-1.17.0.zip)
+
+- 在 **BV → BRIGHT VISION → 模型导出 ZIP / SCV** 选择 BV ZIP、双文件或仅 SCV。双文件保留已完成的 ZIP，便于再次转换。仅 SCV 会在输出文件夹暂存 ZIP，结束后清理，不替换同名 ZIP 或 SCV。
+- ZIP 成功、SCV 失败时，完整解压免安装工具，双击 `Bright.Vision.Scv.exe`，选原 BV ZIP 和新的 SCV 文件名。可直接用 Windows x64 本地目录，无需启动 Revit 或另外安装 Node.js。
+- 大模型均衡保留可见属性，精细交付保留原网格并读取完整工程参数，快速预览减少曲面细分并关闭贴图。高级设置可调整工程树、实例预分析、曲面、贴图、压缩与容量。仅 SCV 可在本地 SSD 上启用加速暂存，需要额外磁盘空间。
+- SCV 保存三维与属性明细。重名参数按 `param_details` 和作用域核对。需要 BV 计量快照、工程树、二维附件时选择 ZIP 或双文件，并勾选对应内容。转换预算按可用内存下调，自动最高 16 GiB。ZIP32 单包及单个未压缩条目均须小于 4 GiB，超限请分视图导出。第三方导入另行验证。
+
+### 历史更新 · Revit 插件 1.15.7
 
 - **恢复离线 SCV 导出。** GitHub 预览版 1.15.6 缺少转换组件。1.15.7 将运行时和转换脚本放在安装包内，可从 1.15.6 直接升级，客户电脑无需单独安装 Node.js。
 - **安装首页显示下一步操作。** 只有安装管理器发现阻塞进程时才提示关闭 Revit。提示附带进程编号（PID）和可读取的路径，便于在“任务管理器 → 详细信息”中核对。
@@ -49,7 +58,7 @@ BRIGHT VISION 是面向建筑与工程交付的开源社区 BIM 工具集，包�
 ## 快速开始
 
 1. 保存工程并退出 Revit。使用平时打开 Revit 的 Windows 账户运行上表的独立插件安装包，勾选目标年份，点击“安装插件”并重新打开 Revit。
-2. 进入 **BV → BRIGHT VISION → 本地导出 模型 ZIP**，选择非模板三维视图。需要 SCV 时勾选 **同时导出 SCV（三维与属性）**，再选择输出目录。首次试用可选空文件夹，成功后同一目录中会有同名的 `.zip` 和 `.scv`。
+2. 进入 **BV → BRIGHT VISION → 模型导出 ZIP / SCV**，选择三维视图、输出格式与文件夹。
 3. 已有 BV ZIP 的接收方可在桌面查看器打开 ZIP，点击 **导出 GLB / SCV**，选择 SCV，核对源模型长度单位，再依次点击 **生成 SCV** 和 **保存 SCV 文件**。只需看模时，直接打开 ZIP 即可。
 4. **后续更新**：在 Revit 插件中进入 **BV → BRIGHT VISION → 检查更新**，或在桌面查看器中检查更新。客户端仅通过匿名 HTTPS 访问本官方 GitHub 仓库并核对长度与 SHA-256，不上传任何模型或工程文件。
 

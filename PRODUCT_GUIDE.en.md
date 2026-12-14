@@ -1,5 +1,15 @@
 # Using BRIGHT VISION
 
+## Revit add-in 1.17.0 preview
+
+[Standalone installer and checksums](https://github.com/queqideliang/bright-vision/releases/tag/revit-v1.17.0) · [Offline BV ZIP to SCV utility](https://github.com/queqideliang/bright-vision/releases/download/revit-v1.17.0/BV-SCV-Offline-1.17.0.zip)
+
+- Choose BV ZIP, both files, or SCV only. SCV only uses a temporary ZIP and preserves existing sibling files. Select both formats to retain the ZIP for retries.
+- If ZIP succeeded, extract the portable tool into a local folder and run `Bright.Vision.Scv.exe`. Choose the existing BV ZIP and a new SCV path. The Windows x64 tool includes its own runtime.
+- Balanced retains visible properties. Detailed retains the original Revit mesh and reads full engineering properties. Preview reduces curved surface detail and omits textures. Advanced settings include compression, memory and output budgets, and optional uncompressed staging for SCV only.
+- SCV carries geometry and detailed properties. Check `param_details` for names shared across scopes. Retain a BV ZIP with the relevant options for quantity snapshots, engineering trees and drawings. The converter adapts its memory budget to available RAM up to 16 GiB. Each uncompressed entry and the entire SCV must fit below 4 GiB. Split larger models by view. Validate external ingestion separately.
+
+
 1. Extract all files from the browser Viewer ZIP and open its local server as described in the archive. Alternatively, use the hosted workbench. Open an IFC or BV ZIP on your device. Select an element to see its properties. Use the measurement and section controls in the viewport.
 2. Open **Quantities**. For IFC, select a quantity set and field. Check units, source, valid coverage and missing entries. Use the component, category or storey breakdown and export the scoped table to CSV. BV ZIP quantities depend on what the Revit author exported. A recorded zero is valid; an absent quantity has no numeric value.
 3. Open **Version comparison**, select the old and new IFC files and confirm their project and source. Filter changes, inspect both values and locate an element on the appropriate revision. Compare valid totals on each revision separately from the delta for common elements valued on both sides. Export the differences as CSV.

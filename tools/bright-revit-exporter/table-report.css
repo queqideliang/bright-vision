@@ -1,0 +1,16 @@
+@page{size:A4 landscape;margin:12mm 10mm 14mm;@bottom-right{content:counter(page)' / 'counter(pages);font:9pt Arial;color:#425052}
+}
+*{box-sizing:border-box}
+body{font:9pt 'Microsoft YaHei',Arial,sans-serif;color:#172a2c;margin:0}
+header{border-top:4pt solid #126760}
+h1{font-size:19pt;margin:6pt 0}
+header b{color:#126760}
+p{margin:3pt 0;line-height:1.45}
+h2{font-size:13pt;color:#12544e;margin:12pt 0 5pt;break-after:avoid}
+table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:8pt}
+thead{display:table-header-group}
+th{background:#e1eeec;color:#173e3b;text-align:left}
+td,th{border-bottom:.5pt solid #aebfbe;padding:4pt;vertical-align:top;overflow-wrap:anywhere}
+tr{break-inside:avoid}
+section+section{break-before:page}
+html{-webkit-print-color-adjust:exact}

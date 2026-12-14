@@ -1,5 +1,15 @@
 # Changelog
 
+## Revit add-in 1.17.0 preview
+
+[Standalone installer and checksums](https://github.com/queqideliang/bright-vision/releases/tag/revit-v1.17.0) · [Offline BV ZIP to SCV utility](https://github.com/queqideliang/bright-vision/releases/download/revit-v1.17.0/BV-SCV-Offline-1.17.0.zip)
+
+- Choose BV ZIP, both files, or SCV only. SCV only uses a temporary ZIP and preserves existing sibling files. Select both formats to retain the ZIP for retries.
+- If ZIP succeeded, extract the portable tool into a local folder and run `Bright.Vision.Scv.exe`. Choose the existing BV ZIP and a new SCV path. The Windows x64 tool includes its own runtime.
+- Balanced retains visible properties. Detailed retains the original Revit mesh and reads full engineering properties. Preview reduces curved surface detail and omits textures. Advanced settings include compression, memory and output budgets, and optional uncompressed staging for SCV only.
+- SCV carries geometry and detailed properties. Check `param_details` for names shared across scopes. Retain a BV ZIP with the relevant options for quantity snapshots, engineering trees and drawings. The converter adapts its memory budget to available RAM up to 16 GiB. Each uncompressed entry and the entire SCV must fit below 4 GiB. Split larger models by view. Validate external ingestion separately.
+
+
 ## Web 2026.12.11 candidate · Changes since 2026.12.07
 
 - The local assistant now lists components whose only storey entry is the Revit exporter's unassigned group in its missing-data check. Storey browsing retains the source groups.

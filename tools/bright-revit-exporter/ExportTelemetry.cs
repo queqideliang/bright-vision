@@ -131,7 +131,7 @@ namespace BrightVision.Export
                 "candidateElements", candidateElements, "minimumSeconds", minimumSeconds, "maximumSeconds", maximumSeconds);
             Persist(latest);
         }
-        internal void Complete() { Finish("completed", null, null); }
+        internal void Complete(string hint = null) { Finish("completed", null, hint); }
         // A committed BV ZIP remains usable when a later requested step fails
         // or is cancelled. This is terminal, but never full-request success.
         internal void Partial(Exception error, string hint) { Finish("partial", ErrorText(error), hint); }

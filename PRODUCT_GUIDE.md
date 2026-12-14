@@ -75,22 +75,31 @@ BRIGHT VISION 帮助 BIM 工程师把 Revit 模型转换成轻量离线模型包
 
 | 使用角色 | 当前可完成的工作 | 使用入口 |
 |---|---|---|
-| **模型作者（BIM 工程师）** | 在 Revit 内导出 BV ZIP，可同时生成 SCV。读取墙梁柱板原始参数量，管理计量层和施工段，导出数量报告，试算限定普通直墙的面积、体积和交接体积分配 | [独立 Revit 插件 BV 1.16.0 预发布](https://github.com/queqideliang/bright-vision/releases/download/revit-v1.16.0/BV-1.16.0-Setup.exe) |
+| **模型作者（BIM 工程师）** | 可单独导出 BV ZIP、SCV 或两个文件。读取墙梁柱板原始参数量，管理计量层和施工段，导出数量报告，试算限定普通直墙的面积、体积和交接体积分配 | [独立 Revit 插件 BV 1.17.0 预发布](https://github.com/queqideliang/bright-vision/releases/download/revit-v1.17.0/BV-1.17.0-Setup.exe) |
 | **模型接收方（项目／施工／业主）** | 在桌面或浏览器打开 BV ZIP、IFC2x3 或 IFC4，筛选、查属性、剖切、两点测距、漫游与导出原始量 CSV。已有 BV ZIP 也可在桌面转为 SCV | [Windows 桌面查看器 0.10.1](https://github.com/queqideliang/bright-vision/releases/download/viewer-v0.10.1/Bright.Vision-0.10.1-Setup.exe) / [公开工作台](https://bim-ai.netlify.app/workbench) |
 | **BIM 审核人** | 使用内置交付参考模板或自定义属性规则检查缺项，点击定位有几何的构件，导出整改 CSV 与审核报告，并在改版后复查 | 桌面查看器 **0.10.1** / [在线审核演示](https://bim-ai.netlify.app/workbench?demo=kindergarten&tool=review) |
 
-需要在 Revit 内交付模型或使用原生土建、机电工程量表及 PDF 时，选择独立插件 1.16.0 预发布（39.26 MB）。Windows 桌面查看器 0.10.1（149.78 MB）内置已冻结的 1.15.7 组件，可在“Revit插件”中安装或修复。只接收模型的同事无需安装 Revit。附件与校验值见[独立插件发行页](https://github.com/queqideliang/bright-vision/releases/tag/revit-v1.16.0)和[桌面查看器发行页](https://github.com/queqideliang/bright-vision/releases/tag/viewer-v0.10.1)。
+需要在 Revit 内交付模型或使用原生土建、机电工程量表及 PDF 时，选择独立插件 1.17.0 预发布。Windows 桌面查看器 0.10.1（149.78 MB）内置已冻结的 1.15.7 组件，可在“Revit插件”中安装或修复。只接收模型的同事无需安装 Revit。附件与校验值见[独立插件发行页](https://github.com/queqideliang/bright-vision/releases/tag/revit-v1.17.0)和[桌面查看器发行页](https://github.com/queqideliang/bright-vision/releases/tag/viewer-v0.10.1)。
+
+## Revit 插件 1.17.0 预发布
+
+[独立安装包与校验值](https://github.com/queqideliang/bright-vision/releases/tag/revit-v1.17.0) · [免安装 ZIP 转 SCV 工具](https://github.com/queqideliang/bright-vision/releases/download/revit-v1.17.0/BV-SCV-Offline-1.17.0.zip)
+
+- 在 **BV → BRIGHT VISION → 模型导出 ZIP / SCV** 选择 BV ZIP、双文件或仅 SCV。双文件保留已完成的 ZIP，便于再次转换。仅 SCV 会在输出文件夹暂存 ZIP，结束后清理，不替换同名 ZIP 或 SCV。
+- ZIP 成功、SCV 失败时，完整解压免安装工具，双击 `Bright.Vision.Scv.exe`，选原 BV ZIP 和新的 SCV 文件名。可直接用 Windows x64 本地目录，无需启动 Revit 或另外安装 Node.js。
+- 大模型均衡保留可见属性，精细交付保留原网格并读取完整工程参数，快速预览减少曲面细分并关闭贴图。高级设置可调整工程树、实例预分析、曲面、贴图、压缩与容量。仅 SCV 可在本地 SSD 上启用加速暂存，需要额外磁盘空间。
+- SCV 保存三维与属性明细。重名参数按 `param_details` 和作用域核对。需要 BV 计量快照、工程树、二维附件时选择 ZIP 或双文件，并勾选对应内容。转换预算按可用内存下调，自动最高 16 GiB。ZIP32 单包及单个未压缩条目均须小于 4 GiB，超限请分视图导出。第三方导入另行验证。
 
 ## 二、Revit 模型导出与桌面看模
 
 ### 1. 从模型作者交付给接收方
-1. 在对应年份的 Revit 中打开源模型，进入 **BV → BRIGHT VISION → 本地导出 模型 ZIP**（若自定义页签达到 Revit 上限，入口自动位于 **附加模块 / Add-Ins → BRIGHT VISION**）。
+1. 在对应年份的 Revit 中打开源模型，进入 **BV → BRIGHT VISION → 模型导出 ZIP / SCV**（若自定义页签达到 Revit 上限，入口自动位于 **附加模块 / Add-Ins → BRIGHT VISION**）。
 2. 选择非模板三维视图、输出文件夹和导出内容。导出以所选三维视图的可见范围为准，导出前请确认隐藏构件、视图范围与链接模型加载状态。
 3. 选择导出档位：
    - **默认看模档**：默认勾选“二进制几何（`bv-geometry-v1`）”，输出几何、构件标识以及 Revit 属性面板可见的实例／类型／族参数（保留原始数值精度），兼顾导出速度与浏览器／桌面解析速度。
-   - **高级工程档**：勾选“导出完整工程属性与工程量（高级）”，补充输出面板外完整工程字段与独立 SI 工程量快照，适合在查看器中按长度、面积、体积统计复核。
-4. 如需同一份模型的 SCV，在导出窗口勾选 **同时导出 SCV（三维与属性）**（默认关闭），选择输出文件夹。成功后目录中可见同名 `.zip` 与 `.scv`。已有同名 SCV 时，请更换模型名或输出目录。二维 DWG 附件保留在 ZIP 中。
-5. 进度窗显示已处理构件、已写字节及当前阶段。完成后可点击“打开模型”查看 ZIP。若 ZIP 已保存而转换失败或取消，按完成窗口给出的位置找到 ZIP，使用桌面查看器重试转换。
+   - **高级工程档**：勾选“完整工程属性与工程量”，补充输出面板外完整工程字段与独立 SI 工程量快照，适合在查看器中按长度、面积、体积统计复核。
+4. 在导出格式中选择所需结果。首次交付建议选 **BV ZIP + SCV**，不留 ZIP 时选 **仅 SCV**。已有同名 SCV 时请更换模型名。
+5. 进度窗显示构件数、已写字节与当前阶段。仅 SCV 完成后点击“打开文件夹”。转换失败时优先使用上方免安装工具重试已保存的 BV ZIP。
 
 ### 2. 已有 BV ZIP，如何另存一份 SCV
 
@@ -125,10 +134,10 @@ BRIGHT VISION 帮助 BIM 工程师把 Revit 模型转换成轻量离线模型包
 
 ## 五、安装、升级与常见排查
 
-1. **1.15.6 提示“未安装 SCV 转换组件”。** GitHub 上该版本缺少转换器。保存工程并退出 Revit，用平时使用 Revit 的 Windows 账户运行 `BV-1.15.7-Setup.exe`。勾选相应年份后点“安装插件”，完成后重开 Revit。从 1.15.6 可直接升级；安装器会拦截降级。
+1. **1.15.6 提示“未安装 SCV 转换组件”。** GitHub 上该版本缺少转换器。保存工程并退出 Revit，用平时使用 Revit 的 Windows 账户运行 `BV-1.17.0-Setup.exe`。勾选相应年份后点“安装插件”，完成后重开 Revit。从 1.15.6 可直接升级；安装器会拦截降级。
 2. **已关闭 Revit，安装仍被拦截。** 独立安装器首页应提示选择年份和安装。若点击安装后列出进程编号（PID）和路径，在 Windows“任务管理器 → 详细信息”核对该 PID。确认对应 Revit 会话已保存并正常退出，再重试。若提示仍在，保留完整提示并在安装器点 **保存诊断**，使用生成的 `诊断摘要.txt` 排查。若桌面查看器提示“当前 Windows 账户与插件安装目标不符”，请切换到实际使用 Revit 的账户，在查看器“Revit插件”中点击 **安装 / 修复插件**。
-3. **安装后看不到 BV 页签。** 先检查 **附加模块 / Add-Ins → BRIGHT VISION** 面板。还未出现时，用同一 Windows 账户打开 1.15.7 安装器并点 **保存诊断**，核对相应年份的注册状态。
-4. **大型合模超出容量。** Revit 插件的单个 SCV 输出上限为 512 MiB，转换内存预算为 4 GiB，并受当时可用内存限制。可以按楼层、专业或单体建立三维视图，逐个分包导出。
+3. **安装后看不到 BV 页签。** 先检查 **附加模块 / Add-Ins → BRIGHT VISION** 面板。还未出现时，用同一 Windows 账户打开 1.17.0 安装器并点 **保存诊断**，核对相应年份的注册状态。
+4. **大型合模超出容量。** 核对高级设置内的内存和输出预算。退出占内存的程序，再用已有 ZIP 在本地磁盘离线转换。超过 ZIP32 限制时分视图导出。
 
 ## 六、开源与服务边界
 

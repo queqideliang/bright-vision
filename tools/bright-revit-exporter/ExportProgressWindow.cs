@@ -160,7 +160,7 @@ namespace BrightVision.Revit
             counts.Text = "累计构件  " + Number(p.Components) + "    节点  " + Number(p.Nodes) + "\n几何网格  " + Number(p.Meshes) + "    三角形  " + Number(p.Triangles);
             bytes.Text = "模型 JSON 已写出  " + FormatBytes(p.ModelJsonBytes)
                 + (p.BinaryGeometryBytes > 0 ? "    二进制几何已写出  " + FormatBytes(p.BinaryGeometryBytes) : "")
-                + "\n附件已写出  " + FormatBytes(p.AssetBytes) + "    ZIP 已写出  " + FormatBytes(p.ZipBytes);
+                + "\n附件已写出  " + FormatBytes(p.AssetBytes) + "    ZIP（含暂存）已写出  " + FormatBytes(p.ZipBytes);
             source.Text = "最近构件  " + (String.IsNullOrEmpty(p.ElementName) ? "—" : p.ElementName)
                 + (String.IsNullOrEmpty(p.ElementId) ? "" : "  [" + p.ElementId + "]")
                 + (String.IsNullOrEmpty(p.Category) ? "" : "\n类别  " + p.Category)
@@ -287,7 +287,7 @@ namespace BrightVision.Revit
                 case "packaging-metadata": return "正在写入模型清单";
                 case "packaging-archive": return "正在完成 ZIP 压缩目录";
                 case "packaging-flushing": return "正在将 ZIP 写入磁盘";
-                case "committing": return "正在提交完成的模型 ZIP";
+                case "committing": return "正在完成模型数据包";
                 case "packaging": case "complete": return "正在完成模型 ZIP";
                 default: return String.IsNullOrWhiteSpace(value) ? "正在导出模型" : value;
             }

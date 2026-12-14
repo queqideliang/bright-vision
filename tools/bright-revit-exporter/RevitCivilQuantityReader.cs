@@ -275,7 +275,7 @@ namespace BrightVision.Revit
             CheckMetric(record, "长度", record.Length); CheckMetric(record, "面积", record.Area); CheckMetric(record, "体积", record.Volume);
         }
 
-        private static CivilMetric ReadMetric(Element element, BuiltInParameter id, int dimension, string unit, string source)
+        internal static CivilMetric ReadMetric(Element element, BuiltInParameter id, int dimension, string unit, string source)
         {
             CivilMetric result = new CivilMetric { Unit = unit, Source = source };
             try
@@ -359,7 +359,7 @@ namespace BrightVision.Revit
             return new ElementId((int)value);
 #endif
         }
-        private static string Id(ElementId id)
+        internal static string Id(ElementId id)
         {
             if (id == null) return "-1";
 #if REVIT_2024_OR_GREATER

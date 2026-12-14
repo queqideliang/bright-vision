@@ -2,9 +2,9 @@
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
     [Parameter(Mandatory = $true)][string]$BuildManifestPath,
-    [string]$OutputPath = (Join-Path $PSScriptRoot 'artifacts\BV-1.15.7'),
+    [string]$OutputPath = (Join-Path $PSScriptRoot 'artifacts\BV-1.17.0'),
     [string]$LegalDirectory,
-    [string]$ExpectedPackageVersion = '1.15.7',
+    [string]$ExpectedPackageVersion = '1.17.0',
     [switch]$AllowPartial
 )
 Set-StrictMode -Version Latest

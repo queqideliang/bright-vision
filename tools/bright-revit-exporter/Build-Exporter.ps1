@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 [CmdletBinding()]
 param(
     [string]$OutputPath = (Join-Path $PSScriptRoot 'artifacts'),
@@ -51,6 +51,7 @@ $source = @('Json.cs','PackageWriter.cs','ExportStatistics.cs','QuantitySnapshot
 $source += @('ExportCompletionWindow.cs','LocalViewerLauncher.cs','GeometryBatchBuffer.cs','ExportTelemetry.cs','ExportProgressWindow.cs','ExportContextGuard.cs','ExactVertexWeld.cs','ExportCapacityPolicy.cs','DocumentIdentity.cs','InstanceGeometryCache.cs','NativeFaceMeshOptimizer.cs','NativeFaceResultCache.cs','RevitMeshStream.cs','RevitInstancePlanner.cs','RevitParameterReader.cs','RevitParameterDisplayCache.cs','UntexturedMaterialCache.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
 $source += @('MaterialCache.cs','ParameterSharedDictionary.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
 $source += Join-Path $PSScriptRoot 'ScvConversionRunner.cs'
+$source += @('NativeTakeoff.cs','TakeoffTables.cs','NativeTakeoffWindow.cs','TableReportPdf.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
 $source += @('ExportForecast.cs','RevitExportForecast.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
 $converterFiles = @('Bright.Vision.Converter.node.exe','Bright.Vision.Converter.cjs','Bright.Vision.Converter.json','Bright.Vision.Converter.LICENSE')
 if ($ScvConverterPath) {
@@ -67,6 +68,8 @@ if ($ScvConverterPath) {
     }
 }
 $sourceHashes = @($source | ForEach-Object { [ordered]@{ name=[IO.Path]::GetFileName($_);sha256=(Get-FileHash -LiteralPath $_).Hash.ToLowerInvariant() } })
+$reportStyle = Join-Path $PSScriptRoot 'table-report.css'
+$sourceHashes += [ordered]@{ name='table-report.css';sha256=(Get-FileHash -LiteralPath $reportStyle).Hash.ToLowerInvariant() }
 $variants = @()
 foreach ($year in 2015..2026) {
     $runtimes = if ($year -ge 2025) { @('net8','net10') } elseif ($year -ge 2021) { @('net48') } else { @('net45') }
@@ -91,6 +94,7 @@ foreach ($year in 2015..2026) {
         if ($year -ge 2024) { $defines += 'REVIT_2024_OR_GREATER' }
         if ($year -ge 2020) { $defines += 'REVIT_2020_OR_GREATER' }
         $arguments = @('/nologo','/noconfig','/target:library','/platform:x64','/optimize+','/codepage:65001','/langversion:5',"/out:$assembly")
+        $arguments += "/resource:$reportStyle,BrightVision.TableReport.css"
         if ($defines.Count) { $arguments += ('/define:' + ($defines -join ';')) }
         if ($runtime -in @('net45','net48')) {
             $framework = if ($runtime -eq 'net45') { $framework45 } else { $framework48 }
@@ -153,6 +157,6 @@ if (!$SkipFixture) {
 }
 foreach ($record in $sourceHashes) { if ((Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $record.name)).Hash.ToLowerInvariant() -cne $record.sha256) { throw 'Exporter source changed during compilation; rebuild a consistent bundle.' } }
 if (!$variants.Count) { throw 'No valid build targets were selected.' }
-$manifest = [ordered]@{ schemaVersion = 1; packageId = 'BrightVision.RevitExporter'; packageVersion = '1.15.7'; productName = 'BV - BRIGHT VISION'; addinId = '6F12FA44-368B-4E47-9197-3DE316D5392A'; vendorId = 'BRVI'; fullClassName = 'BrightVision.Revit.App'; sourceFiles=$sourceHashes; variants = $variants }
+$manifest = [ordered]@{ schemaVersion = 1; packageId = 'BrightVision.RevitExporter'; packageVersion = '1.17.0'; productName = 'BV - BRIGHT VISION'; addinId = '6F12FA44-368B-4E47-9197-3DE316D5392A'; vendorId = 'BRVI'; fullClassName = 'BrightVision.Revit.App'; sourceFiles=$sourceHashes; variants = $variants }
 [IO.File]::WriteAllText((Join-Path $output 'build-manifest.json'),($manifest | ConvertTo-Json -Depth 12),(New-Object Text.UTF8Encoding($false)))
 [pscustomobject]@{ Result = 'Built'; Variants = $variants.Count; Manifest = (Join-Path $output 'build-manifest.json'); HostVerification = $false }

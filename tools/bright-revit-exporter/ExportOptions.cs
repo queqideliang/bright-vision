@@ -1,3 +1,5 @@
+using System;
+using System.IO;
 using System.Collections.Generic;
 using Autodesk.Revit.DB;
 
@@ -11,14 +13,51 @@ namespace BrightVision.Revit
         internal string OutputPath;
         internal View3D View;
         internal bool ExportScv;
+        internal bool ScvOnly;
+        internal bool StoreTemporaryPackage;
+        internal long ScvOutputLimit = ScvMaximumOutputBytes;
+        internal long ScvMemoryLimit = ScvMemoryBytes;
+        // Never derive the scratch destination from the user's .zip file.
+        internal string CreatePackagePath()
+        {
+            if (!ScvOnly) return OutputPath;
+            if (!ExportScv || Include2DViews || !string.Equals(System.IO.Path.GetExtension(OutputPath), ".scv", System.StringComparison.OrdinalIgnoreCase))
+                throw new System.InvalidOperationException("仅 SCV 模式不支持二维附件，且需要独立的 .scv 目标。");
+            return Path.Combine(Path.GetDirectoryName(OutputPath), ".bv-" + Path.GetRandomFileName(), Path.ChangeExtension(Path.GetFileName(OutputPath), ".zip"));
+        }
         internal const bool DefaultDialogFullEngineeringProperties = false;
         // Existing non-dialog callers request the original complete export.
         internal bool FullEngineeringProperties = true;
         internal BrightVision.Export.ExportForecastRequest ForecastRequest;
         internal BrightVision.Export.ExportForecastEstimate ForecastEstimate;
         // SCV conversion has a separate working-set/output contract from BV ZIP export.
-        internal const long ScvMaximumOutputBytes = 512L * 1024 * 1024;
-        internal const long ScvMemoryBytes = 4L * 1024 * 1024 * 1024;
+        internal const long ScvMaximumOutputBytes = 0xfffffffeL;
+        internal const long ScvMemoryBytes = 16L * 1024 * 1024 * 1024;
+        // Keep the original basename inside SCV. Remove only our own committed
+        // file and an empty staging directory, never other files in that folder.
+        internal static string PrepareStage(string path)
+        {
+            string folder = Path.GetDirectoryName(path);
+            if (Directory.Exists(folder) || File.Exists(folder)) throw new IOException("暂存路径发生冲突，请重试。");
+            Directory.CreateDirectory(folder);
+            return path;
+        }
+        internal static string ClearStage(ref string stage, bool committed)
+        {
+            string path = stage;
+            if (path == null) return "";
+            stage = null;
+            string folder = Path.GetDirectoryName(path);
+            try
+            {
+                if (!Path.GetFileName(folder).StartsWith(".bv-", StringComparison.Ordinal)
+                    || (File.GetAttributes(folder) & FileAttributes.ReparsePoint) != 0) throw new IOException("临时目录已改变。");
+                if (committed) File.Delete(path);
+                Directory.Delete(folder, false);
+                return "";
+            }
+            catch (Exception error) { return "\n暂存清理未完成，请检查 " + folder + "：" + error.Message; }
+        }
         internal bool IncludeTextures = true;
         internal bool IncludeSystemTree = true;
         internal bool IncludeSpaceTree = true;

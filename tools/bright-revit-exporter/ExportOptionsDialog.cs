@@ -59,7 +59,15 @@ namespace BrightVision.Revit
             private readonly TextBox outputFolder = new TextBox();
             private readonly ComboBox viewPicker = new ComboBox();
             private readonly CheckBox fullEngineeringProperties = new CheckBox();
-            private readonly CheckBox exportScv = new CheckBox();
+            private readonly ComboBox format = new ComboBox();
+            private readonly ComboBox scvMemory = new ComboBox();
+            private readonly ComboBox scvLimit = new ComboBox();
+            private readonly CheckBox storeTemporary = new CheckBox();
+            private readonly TextBlock scvScope = new TextBlock();
+            private readonly TextBlock footerNote = new TextBlock();
+            private readonly Expander advanced = new Expander();
+            private bool ScvOnly { get { return format.SelectedIndex == 2; } }
+            private bool ExportScv { get { return format.SelectedIndex > 0; } }
             private readonly CheckBox textures = new CheckBox();
             private readonly CheckBox systems = new CheckBox();
             private readonly CheckBox spaces = new CheckBox();
@@ -152,40 +160,54 @@ namespace BrightVision.Revit
                 viewPicker.SelectedIndex = selected;
                 body.Children.Add(viewPicker);
                 body.Children.Add(new TextBlock { Text = "按所选视图的可见范围导出，不修改当前视图。", Foreground = ColorBrush(102, 117, 134), Margin = new Thickness(0, 5, 0, 0) });
-                body.Children.Add(Label("构件属性", 14));
-                fullEngineeringProperties.Content = "导出完整工程属性与工程量（高级）";
+                body.Children.Add(Label("导出格式", 12));
+                format.Items.Add("BV ZIP    ·    查看、算量与归档");
+                format.Items.Add("BV ZIP + SCV    ·    同名双文件");
+                format.Items.Add("仅 SCV    ·    三维与属性，不保留中间 ZIP");
+                format.SelectedIndex = 0; format.MinHeight = 31; body.Children.Add(format);
+                scvScope.TextWrapping = TextWrapping.Wrap; scvScope.Foreground = ColorBrush(71, 96, 119);
+                scvScope.Margin = new Thickness(0, 4, 0, 0); body.Children.Add(scvScope);
+                body.Children.Add(Label("常用设置", 12));
+                var presets = new System.Windows.Controls.Primitives.UniformGrid { Columns = 3 };
+                foreach (string label in new[] { "大模型均衡", "精细交付", "快速预览" })
+                {
+                    var button = new Button { Content = label, Height = 30, Margin = new Thickness(0, 0, 6, 0) };
+                    int index = presets.Children.Count;
+                    button.Click += delegate { ApplyPreset(index); };
+                    presets.Children.Add(button);
+                }
+                body.Children.Add(presets);
+                body.Children.Add(new TextBlock { Text = "均衡保留视图可见属性；精细读取工程量并保留原网格；预览降低曲面细分且不带贴图。切换不改变导出格式。",
+                    TextWrapping = TextWrapping.Wrap, Foreground = ColorBrush(94, 110, 127), Margin = new Thickness(0, 5, 0, 4) });
+                fullEngineeringProperties.Content = "完整工程属性与工程量（BV 量算快照仅保存在 ZIP）";
                 fullEngineeringProperties.IsChecked = ExportOptions.DefaultDialogFullEngineeringProperties;
                 body.Children.Add(fullEngineeringProperties);
-                body.Children.Add(new TextBlock { Text = "默认导出 Revit 属性面板可见的参数。勾选后额外读取完整原生参数，并单独记录每个构件的长度、面积和体积。已读取的数值均保留原始精度。",
-                    TextWrapping = TextWrapping.Wrap, Foreground = ColorBrush(102, 117, 134), Margin = new Thickness(0, 5, 0, 0) });
-                body.Children.Add(Label("导出格式", 14));
-                exportScv.Content = "同时导出 SCV（三维与属性）"; exportScv.IsChecked = false; body.Children.Add(exportScv);
-                body.Children.Add(new TextBlock { Text = "始终保留 BV ZIP；勾选后在同一文件夹生成同名 .scv，不覆盖已有 SCV。二维 DWG 附件保留在 BV ZIP 中。",
-                    TextWrapping = TextWrapping.Wrap, Foreground = ColorBrush(102, 117, 134), Margin = new Thickness(0, 5, 0, 0) });
-                body.Children.Add(new TextBlock { Text = "SCV 当前输出上限 512 MiB，转换内存预算 4 GiB，并按可用内存检查；超过限制或取消转换时仍保留已导出的 BV ZIP。",
-                    TextWrapping = TextWrapping.Wrap, Foreground = ColorBrush(102, 117, 134), Margin = new Thickness(0, 5, 0, 0) });
-                body.Children.Add(Label("导出速度与网格", 14));
+                var tuning = new StackPanel { Margin = new Thickness(3, 4, 3, 8) };
+                advanced.Header = "高级设置    ·    网格、贴图、工程树、二维图纸、压缩和容量";
+                advanced.FontSize = 13; advanced.Content = tuning; advanced.Margin = new Thickness(0, 12, 0, 0);
+                body.Children.Add(advanced);
+                tuning.Children.Add(Label("导出速度与网格", 4));
                 tessellation.Items.Add("跟随 Revit（保留当前细分方式）");
                 tessellation.Items.Add("标准细分（8）");
                 tessellation.Items.Add("快速细分（4，曲面可能更粗）");
-                tessellation.SelectedIndex = 0; tessellation.MinHeight = 30; body.Children.Add(tessellation);
+                tessellation.SelectedIndex = 0; tessellation.MinHeight = 30; tuning.Children.Add(tessellation);
                 Border optimizationBorder = new Border { BorderBrush = ColorBrush(216, 224, 232), BorderThickness = new Thickness(1), Margin = new Thickness(0, 8, 0, 0) };
-                StackPanel optimizationRows = new StackPanel(); optimizationBorder.Child = optimizationRows; body.Children.Add(optimizationBorder);
+                StackPanel optimizationRows = new StackPanel(); optimizationBorder.Child = optimizationRows; tuning.Children.Add(optimizationBorder);
                 AddOption(optimizationRows, optimizeMeshes, "优化曲面网格", "按 Revit 显示三角化减少曲面细分，贴图面保留原网格。", true, true);
                 AddOption(optimizationRows, reuseInstances, "预分析重复实例（实验）", "额外扫描一遍模型，再跳过可复用实例；可能增加总耗时，默认关闭。", false, true);
                 AddOption(optimizationRows, binaryGeometry, "二进制几何", "适用于当前 BV 网页版和桌面版。交付旧查看器时请取消勾选，导出兼容的 JSON 几何。", true, true);
-                fastCompression.Content = "快速压缩（减少压缩等待，ZIP 可能更大）";
-                fastCompression.IsChecked = true; fastCompression.Margin = new Thickness(0, 8, 0, 0); body.Children.Add(fastCompression);
-                body.Children.Add(Label("单个 ZIP 容量上限", 12));
+                fastCompression.Content = "快速压缩（缩短 ZIP 与 SCV 压缩时间，文件可能更大）";
+                fastCompression.IsChecked = true; fastCompression.Margin = new Thickness(0, 8, 0, 0); tuning.Children.Add(fastCompression);
+                tuning.Children.Add(Label("单个 ZIP 容量上限（含转换暂存）", 12));
                 ExportCapacityPolicy automaticCapacity = ExportCapacityPolicy.Create();
                 capacityPicker.Items.Add("自动（本机 " + ExportCapacityPolicy.DisplayBytes(automaticCapacity.MaximumZipBytes) + (automaticCapacity.HardwareFallback ? "，未能读取内存" : "") + "）");
                 foreach (long gib in CapacityGiB) capacityPicker.Items.Add(gib + " GiB");
-                capacityPicker.SelectedIndex = 0; capacityPicker.MinHeight = 30; body.Children.Add(capacityPicker);
-                body.Children.Add(new TextBlock { Text = "自动按物理内存选择；可手动提高。导出时持续检查磁盘空间并保留 1 GiB 余量。", TextWrapping = TextWrapping.Wrap, Foreground = ColorBrush(102, 117, 134), Margin = new Thickness(0, 5, 0, 0) });
-                body.Children.Add(new TextBlock { Text = "关闭曲面优化时保留所选细分方式的原网格；开启时减少可优化面的显示网格细分，原生工程量不变。小网格仍会合并并精确复用重复顶点。大模型可取消快速压缩，以减小 ZIP；特大合模仍可分视图导出。", TextWrapping = TextWrapping.Wrap, Foreground = ColorBrush(102, 117, 134), Margin = new Thickness(0, 5, 0, 0) });
-                body.Children.Add(Label("导出内容", 18));
+                capacityPicker.SelectedIndex = 0; capacityPicker.MinHeight = 30; tuning.Children.Add(capacityPicker);
+                tuning.Children.Add(new TextBlock { Text = "自动按物理内存选择；可手动提高。导出时持续检查磁盘空间并保留 1 GiB 余量。", TextWrapping = TextWrapping.Wrap, Foreground = ColorBrush(102, 117, 134), Margin = new Thickness(0, 5, 0, 0) });
+                tuning.Children.Add(new TextBlock { Text = "关闭曲面优化时保留所选细分方式的原网格；开启时减少可优化面的显示网格细分，原生工程量不变。小网格仍会合并并精确复用重复顶点。大模型可取消快速压缩，以减小 ZIP；特大合模仍可分视图导出。", TextWrapping = TextWrapping.Wrap, Foreground = ColorBrush(102, 117, 134), Margin = new Thickness(0, 5, 0, 0) });
+                tuning.Children.Add(Label("导出内容", 18));
                 Border optionBorder = new Border { BorderBrush = ColorBrush(216, 224, 232), BorderThickness = new Thickness(1) };
-                StackPanel rows = new StackPanel(); optionBorder.Child = rows; body.Children.Add(optionBorder);
+                StackPanel rows = new StackPanel(); optionBorder.Child = rows; tuning.Children.Add(optionBorder);
                 AddOption(rows, new CheckBox(), "几何信息", "所选视图中可见构件的三角网格", true, false);
                 AddOption(rows, new CheckBox(), "构件信息", "构件标识、类别与楼层关系", true, false);
                 AddOption(rows, textures, "贴图纹理", "本地漫反射贴图；缺失贴图会列入导出提示", true, true);
@@ -201,11 +223,20 @@ namespace BrightVision.Revit
                 DockPanel.SetDock(drawingSelect, Dock.Right); drawingRow.Children.Add(drawingSelect);
                 drawingSummary.Text = views2D != null && views2D.Count == 0 ? "当前工程没有可导出的二维视图。" : "图纸导出已关闭";
                 drawingSummary.VerticalAlignment = VerticalAlignment.Center; drawingSummary.Foreground = ColorBrush(102, 117, 134);
-                drawingRow.Children.Add(drawingSummary); body.Children.Add(drawingRow);
+                drawingRow.Children.Add(drawingSummary); tuning.Children.Add(drawingRow);
                 drawings.Checked += delegate { drawingSelect.IsEnabled = true; UpdateDrawingSummary(); };
                 drawings.Unchecked += delegate { drawingSelect.IsEnabled = false; UpdateDrawingSummary(); };
 
-                body.Children.Add(Label("导出文件夹", 18));
+                tuning.Children.Add(Label("SCV 转换预算", 14));
+                foreach (string label in new[] { "内存自动（最多 16 GiB，按系统可用内存下调）", "内存最多 2 GiB", "内存最多 4 GiB", "内存最多 8 GiB" }) scvMemory.Items.Add(label);
+                foreach (string label in new[] { "输出上限按 ZIP32 格式（小于 4 GiB）", "输出最多 512 MiB", "输出最多 1 GiB", "输出最多 2 GiB" }) scvLimit.Items.Add(label);
+                foreach (ComboBox control in new[] { scvMemory, scvLimit })
+                { control.SelectedIndex = 0; control.MinHeight = 30; control.Margin = new Thickness(0, 3, 0, 5); tuning.Children.Add(control); }
+                storeTemporary.Content = "仅 SCV 加速暂存（跳过中间压缩，建议使用空间充足的本地 SSD）";
+                tuning.Children.Add(storeTemporary);
+                tuning.Children.Add(new TextBlock { Text = "SCV 与单个未压缩条目受格式限制；内存不足时请分视图导出。不会为满足容量限制自动减少几何或属性。",
+                    TextWrapping = TextWrapping.Wrap, Foreground = ColorBrush(84, 104, 121), Margin = new Thickness(0, 6, 0, 0) });
+                body.Children.Add(Label("导出文件夹", 14));
                 Grid folderRow = new Grid(); folderRow.ColumnDefinitions.Add(new ColumnDefinition()); folderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 outputFolder.Text = InitialDirectory(document.Document.PathName);
                 StyleInput(outputFolder); folderRow.Children.Add(outputFolder);
@@ -214,7 +245,8 @@ namespace BrightVision.Revit
                 targetSummary.TextWrapping = TextWrapping.Wrap; targetSummary.Foreground = ColorBrush(102, 117, 134); targetSummary.Margin = new Thickness(0, 7, 0, 0);
                 body.Children.Add(targetSummary);
                 modelName.TextChanged += delegate { UpdateTarget(); }; outputFolder.TextChanged += delegate { UpdateTarget(); };
-                exportScv.Checked += delegate { UpdateTarget(); }; exportScv.Unchecked += delegate { UpdateTarget(); }; UpdateTarget();
+                format.SelectionChanged += delegate { UpdateFormat(); };
+                UpdateFormat();
 
                 Border footer = new Border { Background = ColorBrush(245, 247, 250), BorderBrush = ColorBrush(225, 231, 237), BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(22, 13, 22, 13) };
                 DockPanel footerRow = new DockPanel(); footer.Child = footerRow; Grid.SetRow(footer, 3); layout.Children.Add(footer);
@@ -222,21 +254,49 @@ namespace BrightVision.Revit
                 Button cancel = new Button { Content = "取消", Width = 82, Height = 32, IsCancel = true, Margin = new Thickness(0, 0, 10, 0) };
                 Button export = new Button { Content = "开始导出", Width = 100, Height = 32, IsDefault = true, Background = ColorBrush(36, 104, 184), Foreground = Brushes.White, BorderBrush = ColorBrush(36, 104, 184) };
                 export.Click += Confirm; buttons.Children.Add(cancel); buttons.Children.Add(export); DockPanel.SetDock(buttons, Dock.Right); footerRow.Children.Add(buttons);
-                footerRow.Children.Add(new TextBlock { Text = "完成后显示源 RVT 与导出 ZIP 体积", VerticalAlignment = VerticalAlignment.Center, Foreground = ColorBrush(102, 117, 134) });
-                foreach (CheckBox option in new[] { fullEngineeringProperties, exportScv, textures, systems, spaces, disciplines, cad, grids, drawings, fastCompression, optimizeMeshes, reuseInstances, binaryGeometry })
-                { option.Checked += delegate { QueueForecast(false); }; option.Unchecked += delegate { QueueForecast(false); }; }
+                footerNote.VerticalAlignment = VerticalAlignment.Center; footerNote.Foreground = ColorBrush(80, 101, 122); footerRow.Children.Add(footerNote);
+                foreach (CheckBox option in new[] { fullEngineeringProperties, storeTemporary, textures, systems, spaces, disciplines, cad, grids, drawings, fastCompression, optimizeMeshes, reuseInstances, binaryGeometry })
+                { option.Checked += delegate { UpdateTarget(); QueueForecast(false); }; option.Unchecked += delegate { UpdateTarget(); QueueForecast(false); }; }
                 viewPicker.SelectionChanged += delegate { QueueForecast(false); };
-                tessellation.SelectionChanged += delegate { QueueForecast(false); };
+                tessellation.SelectionChanged += delegate { UpdateTarget(); QueueForecast(false); };
                 capacityPicker.SelectionChanged += delegate { QueueForecast(false); };
                 forecastInitialized = true;
                 Loaded += delegate { QueueForecast(false); };
                 Closed += delegate { forecastClosed = true; forecastRevision++; };
             }
 
+            private void ApplyPreset(int preset)
+            {
+                bool preview = preset == 2;
+                // No silent scope changes: CAD, drawings, trees, grids and format stay as selected.
+                fullEngineeringProperties.IsChecked = preset == 1;
+                textures.IsChecked = !preview;
+                tessellation.SelectedIndex = preview ? 2 : 0;
+                optimizeMeshes.IsChecked = preset != 1;
+                binaryGeometry.IsChecked = true;
+                fastCompression.IsChecked = true;
+                reuseInstances.IsChecked = false;
+                UpdateTarget();
+            }
+
+            private void UpdateFormat()
+            {
+                foreach (CheckBox option in new[] { systems, spaces, disciplines, grids }) option.IsEnabled = !ScvOnly;
+                drawings.IsEnabled = !ScvOnly && (available2D == null || available2D.Count > 0);
+                drawingSelect.IsEnabled = !ScvOnly && drawings.IsChecked == true;
+                scvMemory.IsEnabled = scvLimit.IsEnabled = ExportScv;
+                storeTemporary.IsEnabled = ScvOnly;
+                scvScope.Text = ScvOnly ? "仅交付三维与属性明细。需要二维附件、工程树或计量快照请选双文件。转换时暂存 ZIP，结束后清理。同名 ZIP 不受影响。"
+                    : ExportScv ? "二维 DWG、工程树与计量快照保留在 ZIP。转换取消或失败时仍可使用 ZIP。"
+                    : "按当前视图输出 BV 模型包。需要 SCV 时请在上方选择双文件或仅 SCV。";
+                UpdateDrawingSummary();
+                UpdateTarget();
+            }
+
             private void Confirm(object sender, RoutedEventArgs e)
             {
                 string name = modelName.Text.Trim();
-                if (name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) name = name.Substring(0, name.Length - 4);
+                if (name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".scv", StringComparison.OrdinalIgnoreCase)) name = name.Substring(0, name.Length - 4);
                 if (!ValidFileName(name)) { ShowError("请输入有效的模型名称，不要包含路径或文件名保留字符。"); return; }
                 string directory;
                 if (!Path.IsPathRooted(outputFolder.Text.Trim())) { ShowError("请输入完整的导出文件夹路径，或点击浏览选择文件夹。"); return; }
@@ -244,13 +304,13 @@ namespace BrightVision.Revit
                 catch (Exception error) { if (!(error is ArgumentException) && !(error is NotSupportedException) && !(error is PathTooLongException)) throw; ShowError("导出文件夹路径无效。"); return; }
                 if (!Directory.Exists(directory)) { ShowError("导出文件夹不存在，请选择或创建一个文件夹。"); return; }
                 if (viewPicker.SelectedIndex < 0 || viewPicker.SelectedIndex >= available3D.Count) { ShowError("请选择要导出的三维视图。"); return; }
-                if (drawings.IsChecked == true && selected2D.Count == 0) { ShowError("已勾选二维视图，请先选择要打包的视图。"); return; }
+                if (!ScvOnly && drawings.IsChecked == true && selected2D.Count == 0) { ShowError("已勾选二维视图，请先选择要打包的视图。"); return; }
                 string output = Path.Combine(directory, name + ".zip");
                 string scvOutput = Path.ChangeExtension(output, ".scv");
-                if (exportScv.IsChecked == true && (File.Exists(scvOutput) || Directory.Exists(scvOutput)))
+                if (ExportScv && (File.Exists(scvOutput) || Directory.Exists(scvOutput)))
                 { ShowError("SCV 目标已存在，请更改模型名称或导出文件夹。已有 SCV 不会被覆盖：\n" + scvOutput); return; }
-                if (File.Exists(output) && MessageBox.Show(this, "目标文件已存在，导出成功后将替换：\n" + output, "BV 导出", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
-                Options = ReadOptions(name, output);
+                if (!ScvOnly && File.Exists(output) && MessageBox.Show(this, "目标文件已存在，导出成功后将替换：\n" + output, "BV 导出", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+                Options = ReadOptions(name, ScvOnly ? scvOutput : output);
                 AttachForecast(Options, false);
                 DialogResult = true;
             }
@@ -259,15 +319,17 @@ namespace BrightVision.Revit
             {
                 return new ExportOptions { ModelName = name, OutputPath = output, View = available3D[viewPicker.SelectedIndex],
                     FullEngineeringProperties = fullEngineeringProperties.IsChecked == true,
-                    ExportScv = exportScv.IsChecked == true,
-                    IncludeTextures = textures.IsChecked == true, IncludeSystemTree = systems.IsChecked == true,
-                    IncludeSpaceTree = spaces.IsChecked == true, IncludeDisciplineTree = disciplines.IsChecked == true,
-                    IncludeCadLinks = cad.IsChecked == true, IncludeGrids = grids.IsChecked == true, Include2DViews = drawings.IsChecked == true,
+                    ExportScv = ExportScv, ScvOnly = ScvOnly, StoreTemporaryPackage = ScvOnly && storeTemporary.IsChecked == true,
+                    ScvOutputLimit = scvLimit.SelectedIndex <= 0 ? ExportOptions.ScvMaximumOutputBytes : (512L << (scvLimit.SelectedIndex-1)) * 1024 * 1024,
+                    ScvMemoryLimit = scvMemory.SelectedIndex <= 0 ? ExportOptions.ScvMemoryBytes : (1L << scvMemory.SelectedIndex) * ExportCapacityPolicy.GiB,
+                    IncludeTextures = textures.IsChecked == true, IncludeSystemTree = !ScvOnly && systems.IsChecked == true,
+                    IncludeSpaceTree = !ScvOnly && spaces.IsChecked == true, IncludeDisciplineTree = !ScvOnly && disciplines.IsChecked == true,
+                    IncludeCadLinks = cad.IsChecked == true, IncludeGrids = !ScvOnly && grids.IsChecked == true, Include2DViews = !ScvOnly && drawings.IsChecked == true,
                     FastCompression = fastCompression.IsChecked == true, TessellationLevel = tessellation.SelectedIndex == 1 ? (int?)8 : tessellation.SelectedIndex == 2 ? (int?)4 : null,
                     OptimizeMeshes = optimizeMeshes.IsChecked == true, ReuseInstances = reuseInstances.IsChecked == true,
                     BinaryGeometry = binaryGeometry.IsChecked == true,
                     MaximumZipBytes = capacityPicker.SelectedIndex <= 0 ? (long?)null : CapacityGiB[capacityPicker.SelectedIndex - 1] * ExportCapacityPolicy.GiB,
-                    Views2D = new List<ElementId>(selected2D) };
+                    Views2D = ScvOnly ? new List<ElementId>() : new List<ElementId>(selected2D) };
             }
 
             private void QueueForecast(bool recount)
@@ -314,7 +376,7 @@ namespace BrightVision.Revit
                 forecastTitle.Text = estimate != null && estimate.IsAvailable ? "预计导出时间：" + estimate.RangeText : "预计导出时间：暂时无法估算";
                 forecastDetail.Text = (probe == null ? "无法读取预估信息，仍可继续导出。" : probe.Summary)
                     + " · DWG " + (options.Include2DViews ? options.Views2D.Count : 0) + " 张"
-                    + (options.ExportScv ? " · 含 SCV 转换" : " · BV ZIP")
+                    + (options.ScvOnly ? " · 仅 SCV" : options.ExportScv ? " · 含 SCV 转换" : " · BV ZIP")
                     + "\n" + (estimate == null ? "可点击“重新估算”重试。" : estimate.BasisText);
             }
 
@@ -332,14 +394,17 @@ namespace BrightVision.Revit
             private void UpdateTarget()
             {
                 string name = modelName.Text.Trim();
-                if (name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) name = name.Substring(0, name.Length - 4);
+                if (name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".scv", StringComparison.OrdinalIgnoreCase)) name = name.Substring(0, name.Length - 4);
+                footerNote.Text = (fullEngineeringProperties.IsChecked == true ? "完整属性" : "可见属性")
+                    + (textures.IsChecked == true ? "  ·  含贴图" : "  ·  无贴图")
+                    + (tessellation.SelectedIndex == 2 ? "  ·  快速细分" : optimizeMeshes.IsChecked == true ? "  ·  网格优化" : "  ·  原始网格");
                 string stem = outputFolder.Text.Trim().TrimEnd('\\', '/') + Path.DirectorySeparatorChar + name;
-                targetSummary.Text = "BV ZIP：" + stem + ".zip" + (exportScv.IsChecked == true ? "\nSCV：" + stem + ".scv" : "");
+                targetSummary.Text = ScvOnly ? "SCV：" + stem + ".scv" : "BV ZIP：" + stem + ".zip" + (ExportScv ? "\nSCV：" + stem + ".scv" : "");
             }
 
             private void UpdateDrawingSummary()
             {
-                drawingSummary.Text = drawings.IsChecked != true ? "图纸导出已关闭"
+                drawingSummary.Text = ScvOnly ? "仅 SCV 不导出二维图纸" : drawings.IsChecked != true ? "图纸导出已关闭"
                     : selected2D.Count == 0 ? "请选择要生成的二维图纸" : "将生成 " + selected2D.Count + " 个二维视图的 DWG 附件";
                 QueueForecast(false);
             }

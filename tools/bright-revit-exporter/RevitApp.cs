@@ -15,8 +15,8 @@ using BrightVision.Export;
 [assembly: AssemblyProduct("BRIGHT VISION")]
 [assembly: AssemblyCompany("BRIGHT VISION")]
 [assembly: AssemblyCopyright("Copyright 2026 BRIGHT VISION")]
-[assembly: AssemblyVersion("1.15.7.0")]
-[assembly: AssemblyFileVersion("1.15.7.0")]
+[assembly: AssemblyVersion("1.17.0.0")]
+[assembly: AssemblyFileVersion("1.17.0.0")]
 #if BRIGHT_NET10
 [assembly: TargetFramework(".NETCoreApp,Version=v10.0")]
 #elif BRIGHT_NET8
@@ -91,6 +91,11 @@ namespace BrightVision.Revit
                 TrySetIcons(quantities, diagnostics, "BrightVision.CivilQuantities");
                 panel.AddItem(quantities);
                 diagnostics.CompleteStage();
+                PushButtonData native = new PushButtonData("BrightVision.NativeTakeoff", "工程量统计\n土建与机电", Assembly.GetExecutingAssembly().Location, typeof(NativeTakeoffCommand).FullName);
+                native.ToolTip = "读取 Revit 原生构件工程量，查看汇总、双击定位构件，导出中文或英文 PDF。";
+                native.AvailabilityClassName = typeof(ProjectAvailability).FullName;
+                TrySetIcons(native, diagnostics, "BrightVision.CivilQuantities");
+                panel.AddItem(native);
                 diagnostics.StartStage("button:BrightVision.CivilWallJoins");
                 PushButtonData joins = new PushButtonData("BrightVision.CivilWallJoins", "墙体交接\n体积核算", Assembly.GetExecutingAssembly().Location, typeof(CivilWallJoinCommand).FullName);
                 joins.ToolTip = "完整读取请求墙及范围外邻墙，按明确确认的优先顺序分配重叠体积，逐条扣减并核对组件并集守恒。当前为部分普通直墙的项目约定；未支持形状不出量。";
@@ -102,8 +107,8 @@ namespace BrightVision.Revit
                 wall.AvailabilityClassName = typeof(ProjectAvailability).FullName; TrySetIcons(wall, diagnostics, "BrightVision.CivilWallTrial"); panel.AddItem(wall);
                 diagnostics.CompleteStage();
                 diagnostics.StartStage("button:BrightVision.Export");
-                PushButtonData button = new PushButtonData("BrightVision.Export", "本地导出\n模型 ZIP", Assembly.GetExecutingAssembly().Location, typeof(ExportCommand).FullName);
-                button.ToolTip = "选择三维视图、保存位置和导出内容，生成独立本地模型 ZIP；按 Esc 取消导出。";
+                PushButtonData button = new PushButtonData("BrightVision.Export", "模型导出\nZIP / SCV", Assembly.GetExecutingAssembly().Location, typeof(ExportCommand).FullName);
+                button.ToolTip = "选择三维视图和导出格式，可生成 BV ZIP、双文件或仅 SCV。高级设置可调整网格、属性、贴图、压缩和容量。";
                 button.AvailabilityClassName = typeof(ProjectAvailability).FullName;
                 TrySetIcons(button, diagnostics, "BrightVision.Export");
                 panel.AddItem(button);
@@ -174,7 +179,7 @@ namespace BrightVision.Revit
     {
         public Result Execute(ExternalCommandData data, ref string message, ElementSet elements)
         {
-            TaskDialog.Show("BRIGHT VISION", "BV 1.15.7 社区版开发预览\nCopyright 2026 BRIGHT VISION\n\n自有社区源码采用 Apache License 2.0；保留版权、NOTICE 及第三方许可。品牌不代表分支版本获得官方背书。\n\n包含模型导出、原生量核对、工程归属设置和部分普通墙的面积／体积试算、分组与台账。功能介绍和检查更新可直接从 BV 页签打开；尚不是完整地区清单／定额算量产品。\n\n已安装许可文件：" + Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location));
+            TaskDialog.Show("BRIGHT VISION", "BV 1.17.0 社区版开发预览\nCopyright 2026 BRIGHT VISION\n\n自有社区源码采用 Apache License 2.0；保留版权、NOTICE 及第三方许可。品牌不代表分支版本获得官方背书。\n\n包含模型导出、原生量核对、工程归属设置和部分普通墙的面积／体积试算、分组与台账。功能介绍和检查更新可直接从 BV 页签打开；尚不是完整地区清单／定额算量产品。\n\n已安装许可文件：" + Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location));
             return Result.Succeeded;
         }
     }
@@ -195,14 +200,18 @@ namespace BrightVision.Revit
             ExportProgressWindow progress = null;
             ExportCompletionData completion = null;
             bool scvRequested = false;
-            bool packageCommitted = false;
+            bool packageCommitted = false, scvOnly = false;
+            string scratchZip = null;
+            string scvOutput = null;
             try
             {
                 ExportOptions options = ExportOptionsDialog.Show(ui, ownerHandle);
                 if (options == null) return Result.Cancelled;
-                output = options.OutputPath;
+                scvOnly = options.ScvOnly;
                 scvRequested = options.ExportScv;
-                string scvOutput = Path.ChangeExtension(output, ".scv");
+                scvOutput = Path.ChangeExtension(options.OutputPath, ".scv");
+                output = options.CreatePackagePath();
+
                 if (scvRequested)
                 {
                     // Check installation and output conflicts before the expensive Revit traversal.
@@ -213,7 +222,7 @@ namespace BrightVision.Revit
                 View3D view = SelectedViewResolver.Resolve(document, options.View);
                 options.View = view;
                 Stopwatch elapsed = Stopwatch.StartNew();
-                telemetry = ExportTelemetry.Start(output, options.ModelName,
+                telemetry = ExportTelemetry.Start(options.OutputPath, options.ModelName,
                     DiagnosticValue(delegate { return view.Name; }), DiagnosticValue(delegate { return document.Application.VersionNumber; }));
                 ExportForecastEstimate forecast = options.ForecastEstimate;
                 bool forecastAvailable = forecast != null && forecast.IsAvailable;
@@ -223,8 +232,9 @@ namespace BrightVision.Revit
                     forecastAvailable ? (double?)forecast.MinimumSeconds : null,
                     forecastAvailable ? (double?)forecast.MaximumSeconds : null);
                 progress = ExportProgressWindow.Start(telemetry, ownerHandle, forecast);
+                if (scvOnly) scratchZip = ExportOptions.PrepareStage(output);
                 using (PackageWriter package = new PackageWriter(output, options.FastCompression,
-                    ExportCapacityPolicy.Create(options.MaximumZipBytes, options.MaximumUncompressedBytes), options.BinaryGeometry))
+                    ExportCapacityPolicy.Create(options.MaximumZipBytes, options.MaximumUncompressedBytes), options.BinaryGeometry, scvOnly && options.StoreTemporaryPackage))
                 {
                     context = new ExportContext(document, view, package, options, telemetry, progress);
                     package.ProgressChanged = delegate(string currentStage) { context.ReportProgress(currentStage, true); };
@@ -260,10 +270,10 @@ namespace BrightVision.Revit
                     package.Complete(manifest);
                     packageCommitted = true;
                     long? zipBytes = ExportStatistics.ReadFileSize(output);
-                    completion = new ExportCompletionData { OutputPath = output, Duration = elapsed.Elapsed, Source = sourceSize, SourceModified = modified, ZipBytes = zipBytes,
+                    completion = new ExportCompletionData { OutputPath = options.OutputPath, ScvOnly = scvOnly, Duration = elapsed.Elapsed, Source = sourceSize, SourceModified = modified, ZipBytes = zipBytes,
                         ScvRequested = scvRequested,
                         Counts = "构件记录：" + package.ComponentCount + "   几何：" + package.GeometryCount + "   三角面（含放置）：" + package.TriangleCount,
-                        Details = context.ContentSummary() + "\n\n" + ExportStatistics.Summary(sourceSize, modified, zipBytes, package.ModelJsonBytes, package.AssetBytes, package.BinaryGeometryBytes)
+                        Details = (scvOnly ? "仅导出 SCV，未交付二维附件或 BV 量算快照。" : context.ContentSummary() + "\n\n" + ExportStatistics.Summary(sourceSize, modified, zipBytes, package.ModelJsonBytes, package.AssetBytes, package.BinaryGeometryBytes))
                             + "\n输入小网格：" + context.InputPolymeshes + "，合并后节点：" + package.NodeCount + "\n" + telemetry.LogDescription
                             + "\n网格顶点：" + context.InputGeometryVertices + " → " + context.OutputGeometryVertices + "（三角形与角点属性保留）"
                             + (package.Warnings.Count > 0 ? "\n导出提示：" + String.Join("；", package.Warnings.ToArray()) : "") };
@@ -274,26 +284,36 @@ namespace BrightVision.Revit
                 {
                     try
                     {
-                        ReportConversionProgress(telemetry, "准备 SCV 转换（将检查容量）；BV ZIP 已保存");
+                        TimeSpan stagingTime = elapsed.Elapsed;
+                        ReportConversionProgress(telemetry, scvOnly ? "临时数据已就绪，正在转换 SCV" : "准备 SCV 转换（将检查容量）；BV ZIP 已保存");
                         ScvConversionResult converted = ScvConversionRunner.Convert(output, scvOutput,
-                            ExportOptions.ScvMaximumOutputBytes, ExportOptions.ScvMemoryBytes,
+                            options.ScvOutputLimit, options.ScvMemoryLimit,
                             delegate { return progress.CancellationRequested; },
-                            delegate(string stage) { ReportConversionProgress(telemetry, stage); });
+                            delegate(string stage) { ReportConversionProgress(telemetry, stage); }, options.FastCompression);
                         if (converted == null || String.IsNullOrWhiteSpace(converted.OutputPath) || converted.Bytes <= 0)
                             throw new InvalidDataException("SCV 转换器未返回已保存文件的有效结果。");
                         completion.ScvOutputPath = converted.OutputPath; completion.ScvBytes = converted.Bytes;
                         if (converted.Warnings != null && converted.Warnings.Length > 0)
                             completion.Details += "\n\nSCV 转换提示：" + String.Join("；", converted.Warnings);
-                        ReportConversionProgress(telemetry, "BV ZIP 与 SCV 均已保存");
-                        telemetry.Complete();
+                        completion.StageTiming = String.Format(System.Globalization.CultureInfo.InvariantCulture,
+                            "模型与打包 {0:0.0} 秒  ·  SCV 转换 {1:0.0} 秒", stagingTime.TotalSeconds, (elapsed.Elapsed - stagingTime).TotalSeconds);
+                        if (scvOnly)
+                        {
+                            string cleanupNote = ExportOptions.ClearStage(ref scratchZip, true);
+                            if (cleanupNote != "") completion.StageTiming += cleanupNote;
+                        }
+                        ReportConversionProgress(telemetry, scvOnly ? "SCV 已保存" : "BV ZIP 与 SCV 均已保存");
+                        telemetry.Complete(scvOnly ? "SCV 已保存。" : "BV ZIP 与 SCV 均已保存。");
                     }
                     catch (OperationCanceledException)
                     {
+                        if (scvOnly) throw;
                         completion.ScvCancelled = true;
                         telemetry.Partial(null, "SCV 转换已取消。BV ZIP 已保存，可正常打开：" + output + "；已有 SCV 文件保持不变。");
                     }
                     catch (Exception error)
                     {
+                        if (scvOnly) throw;
                         completion.ScvError = error.Message;
                         telemetry.Partial(error, "BV ZIP 已保存，可正常打开：" + output + "；SCV 转换未完成，已有 SCV 文件保持不变。");
                     }
@@ -304,14 +324,33 @@ namespace BrightVision.Revit
                     ExportForecastHistory.RecordSuccess(ExportForecastHistory.DefaultPath, options.ForecastRequest, elapsed.Elapsed.TotalSeconds);
                 // UI failure cannot undo either completed file.
                 try { ExportCompletionWindow.ShowResult(completion, ownerHandle); }
-                catch (Exception error) { TaskDialog.Show("BV · BRIGHT VISION", completion.Headline + "\nBV ZIP：" + output
+                catch (Exception error) { TaskDialog.Show("BV · BRIGHT VISION", completion.Headline + (scvOnly ? "" : "\nBV ZIP：" + output)
                     + (completion.ScvSucceeded ? "\nSCV：" + completion.ScvOutputPath : "") + (completion.ScvRequested ? "\n" + completion.ScvStatusText : "")
-                    + "\n导出耗时：" + completion.DurationText + "\n完成窗口未能打开，可在查看器中手动选择 BV ZIP。\n" + error.Message); }
+                    + "\n导出耗时：" + completion.DurationText + "\n完成窗口未能打开。\n" + error.Message); }
                 return Result.Succeeded;
             }
             catch (Exception error)
             {
                 if (context != null) context.CapturePerformanceForLog();
+                if (scvOnly)
+                {
+                    string cleanup = ExportOptions.ClearStage(ref scratchZip, packageCommitted);
+                    if (completion != null && completion.ScvSucceeded)
+                    {
+                        if (progress != null) progress.Finish();
+                        TaskDialog.Show("BV · BRIGHT VISION", "SCV 已保存：" + scvOutput + "\n后续步骤异常：" + error.Message + cleanup);
+                        return Result.Succeeded;
+                    }
+                    bool cancelled = error is OperationCanceledException || (context != null && context.Cancelled);
+                    string hint = (cancelled ? "仅 SCV 导出已取消。" : "仅 SCV 导出失败。") + "未交付 BV ZIP，已有目标文件保持不变。" + cleanup;
+                    if (telemetry != null) { if (cancelled) telemetry.Cancel(hint); else telemetry.Fail(error, hint); }
+                    if (progress != null) progress.Finish();
+                    if (!cancelled || cleanup.Length > 0)
+                        TaskDialog.Show("BV · BRIGHT VISION", hint + "\n" + error.Message + (telemetry == null ? "" : "\n" + telemetry.LogDescription));
+                    if (cancelled) return Result.Cancelled;
+                    message = error.Message;
+                    return Result.Failed;
+                }
                 if (packageCommitted)
                 {
                     if (telemetry != null) telemetry.Partial(error, "BV ZIP 已保存，可正常打开：" + output + "；后续步骤未正常完成。");
@@ -332,6 +371,7 @@ namespace BrightVision.Revit
             }
             finally
             {
+                if (scratchZip != null) ExportOptions.ClearStage(ref scratchZip, packageCommitted);
                 if (telemetry != null) { try { telemetry.Dispose(); } catch (Exception) { } }
                 if (progress != null) { try { progress.Release(); } catch (Exception) { } }
             }
@@ -541,7 +581,7 @@ namespace BrightVision.Revit
         {
             Dictionary<string, object> performance = PerformanceFields();
             if (telemetry != null) telemetry.SetPerformanceTimings(performance);
-            var manifest = PackageWriter.Fields("schema", "Bright.Vision.Model/1", "product", "BRIGHT VISION", "publisher", "BRIGHT VISION", "exporterVersion", "1.15.7",
+            var manifest = PackageWriter.Fields("schema", "Bright.Vision.Model/1", "product", "BRIGHT VISION", "publisher", "BRIGHT VISION", "exporterVersion", "1.17.0",
                 "revitVersion", root.Application.VersionNumber, "revitBuild", root.Application.VersionBuild,
                 "modelName", options.ModelName, "sourceDocument", root.Title, "documentScope", DocumentScope(root), "viewUniqueId", view.UniqueId,
                 "documentIdentity", documentIdentities.ToManifest(),

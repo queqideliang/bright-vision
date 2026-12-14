@@ -27,6 +27,7 @@ internal static class BinaryGeometryWriterFixture
         try
         {
             Run("binary-and-legacy-preserve-geometry-ids-and-all-other-records", DualMode);
+            Run("uncompressed-staging-preserves-json-binary-assets-and-compression-metadata", StoredStaging);
             Run("bounded-chunks-and-direct-flush-of-oversized-target-record", ChunkRollover);
             Run("non-finite-invalid-layout-and-out-of-range-indices-rejected", InvalidGeometry);
             Run("buffered-binary-counts-toward-exact-total-budget-and-preserves-old-file", PendingBudget);
@@ -120,6 +121,51 @@ internal static class BinaryGeometryWriterFixture
     private static void Pad(BinaryReader reader) { while ((reader.BaseStream.Position & 7) != 0) Check(reader.ReadByte() == 0, "Zero alignment padding"); }
     private static void Bits(double[] actual, double[] expected)
     { Check(actual.Length == expected.Length, "Float64 length"); for (int i = 0; i < actual.Length; i++) Check(BitConverter.DoubleToInt64Bits(actual[i]) == BitConverter.DoubleToInt64Bits(expected[i]), "Float64 bit pattern " + i); }
+
+    private static void StoredStaging()
+    {
+        string texture = Path.Combine(output, "synthetic-texture.png");
+        File.WriteAllBytes(texture, new byte[128 * 1024]);
+        Dictionary<string, byte[]> first = null;
+        foreach (string mode in new[] { "fastest", "none", "optimal" })
+        {
+            string path = Path.Combine(output, "compression-" + mode + ".zip");
+            using (var writer = new PackageWriter(path, mode == "fastest", Policy(), true, mode == "none"))
+            {
+                writer.AddFile("texture/fixture.png", texture);
+                string firstId = Add(writer, Positions);
+                var many = new double[30000];
+                writer.AddGeometry(many, Indices, many, new double[20000]);
+                Check(firstId == Add(writer, Positions), "Trailing scratch bytes changed the SHA-256 ID");
+                Component(writer, firstId);
+                for (int i = 0; i < 504; i++)
+                    writer.AddProperties("test-" + i, PackageWriter.Fields("control", "测试\u0000\"\\\n\ud83d\ude80",
+                        "matrix", new double[] { 1, -1, 0, NegativeZero, 1e-100, Double.Epsilon }));
+                Finish(writer);
+            }
+            var entries = Entries(path);
+            Check(entries.Keys.Count(k => k.StartsWith("properties/")) == 2, "Record rollover");
+            var stats = (Dictionary<string,object>)ParseJson(entries["manifest.json"])["exportStatistics"];
+            Check((string)stats["compression"] == mode, "Compression marker");
+            using (var input = File.OpenRead(path))
+            using (var zip = new ZipArchive(input, ZipArchiveMode.Read))
+            {
+                var entry = zip.GetEntry("texture/fixture.png");
+                Check((entry.CompressedLength >= entry.Length) == (mode == "none"), "Asset compression differs from selected staging mode");
+            }
+            if (first == null) first = entries;
+            else
+            {
+                Check(first.Count == entries.Count, "Unexpected compressed entry count");
+                foreach (var item in first.Where(i => i.Key != "manifest.json"))
+                    Check(entries[item.Key].SequenceEqual(item.Value), "Payload differs " + item.Key);
+            }
+        }
+        var numbers = new double[] { 0, NegativeZero, -1, 1, Double.Epsilon, Double.MaxValue, -1.234567890123 };
+        Check(Json.Encode(numbers) == "[" + String.Join(",", numbers.Select(x => x.ToString("R", System.Globalization.CultureInfo.InvariantCulture))) + "]",
+            "Numeric JSON differs from original round-trip text");
+        Check(Json.Encode("Aa汉字\n\\\"\ud83d\ude80") == "\"Aa汉字\\n\\\\\\\"\\ud83d\\ude80\"", "String escaping changed");
+    }
 
     private static void DualMode()
     {

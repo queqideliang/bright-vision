@@ -53,6 +53,14 @@ internal static class ExportCompletionFixture
         bool scvPath=false;foreach(TextBox text in Find<TextBox>(scvReady))if(text.Text==data.ScvOutputPath)scvPath=true;
         Check(scvPath&&scvReady.Title=="BV · 模型导出完成","successful SCV path is visible");
         Render(scvReady,Path.Combine(output,"completion-scv-ready.png"),840,700);
+        data.ScvOnly=true;
+        data.StageTiming="模型与打包 4.0 秒  ·  SCV 转换 2.2 秒";
+        var only=new ExportCompletionWindow(data,delegate{},delegate{});
+        Check(data.Headline=="SCV 已导出" && data.DeliveredBytes==data.ScvBytes && !data.ScvStatusText.Contains("ZIP 已保存"),"SCV only metrics and headline");
+        foreach(Button button in Find<Button>(only)) Check((string)button.Content!="打开模型","no viewer action on temporary ZIP");
+        foreach(TextBox path in Find<TextBox>(only)) Check(path.Text!=data.OutputPath,"temporary ZIP not shown");
+        Render(only,Path.Combine(output,"completion-only-scv.png"),840,700);
+        data.ScvOnly=false;
         data.ScvError="测试：转换内存不足";
         Check(!data.ScvSucceeded&&data.ScvStatusText.Contains("BV ZIP 已保存")&&data.ScvStatusText.Contains(data.ScvError),"failure preserves BV and explains conversion error");
         int partialOpens=0;

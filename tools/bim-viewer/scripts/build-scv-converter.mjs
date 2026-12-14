@@ -15,7 +15,7 @@ const runtime = `${prefix}.node.exe`, script = `${prefix}.cjs`, license = `${pre
 const root = fileURLToPath(new URL('../', import.meta.url));
 const nodeLicense = await readFile(path.join(root, '..', 'bright-revit-exporter', 'converter-licenses', `node-${process.version}.LICENSE`), 'utf8');
 if (!nodeLicense.includes('Node.js contributors') || nodeLicense.length < 10000) throw new Error('Missing complete Node runtime license.');
-await build({ input: fileURLToPath(new URL('./revit-convert.mjs', import.meta.url)), platform: 'node',
+await build({ cwd: root, input: fileURLToPath(new URL('./revit-convert.mjs', import.meta.url)), platform: 'node',
   output: { file: path.join(directory, script), format: 'cjs', codeSplitting: false, sourcemap: false },
 });
 await copyFile(process.execPath, path.join(directory, runtime));

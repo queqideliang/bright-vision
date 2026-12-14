@@ -25,11 +25,22 @@ internal static class ScvConversionFixture
             ScvConversionResult result = ScvConversionRunner.ConvertWithDirectory(converter, input, target, limit, memory,
                 delegate { return false; }, delegate(string stage) { Require(stage.StartsWith("正在转换 SCV"), "Report actual converter stages."); stages++; });
             Require(result.OutputPath == target && result.Bytes == new FileInfo(target).Length && result.Bytes > 4, "Actual bundled converter must create an SCV.");
-            Require(File.ReadAllBytes(target)[0] == 80, "SCV must be a ZIP container.");
+            using (var stream = File.OpenRead(target)) Require(stream.ReadByte() == 80, "SCV must be a ZIP container.");
             Require(stages > 0, "Conversion progress must reach the caller.");
             Require(result.Warnings.Length > 0, "Experimental compatibility scope must reach the completion UI.");
             Require(ScvConversionRunner.Digest(input) == original, "Conversion must not change the BV ZIP."); NoJobs(root);
             string saved = ScvConversionRunner.Digest(target);
+            string expanded = Path.Combine(root, "large-budget.scv");
+            ScvConversionResult fast = ScvConversionRunner.ConvertWithDirectory(converter, input, expanded, 0xfffffffeL,
+                ScvConversionRunner.AutomaticMemoryCeiling, null, null, true);
+            Require(fast.OutputPath == expanded && fast.Bytes == new FileInfo(expanded).Length && fast.Bytes > 4, "Large output budget supports fast compression."); NoJobs(root);
+            string invalid = Path.Combine(root, "zip64-sentinel.scv");
+            Throws<ArgumentOutOfRangeException>(delegate { ScvConversionRunner.ConvertWithDirectory(converter, input, invalid, 0xffffffffL, memory, null, null); }, "ZIP64 sentinel must not be accepted.");
+            Require(!File.Exists(invalid), "Invalid budgets cannot publish."); NoJobs(root);
+            string verify = Path.Combine(root, "cancel-verification.scv"); bool stopCheck = false;
+            Throws<OperationCanceledException>(delegate { ScvConversionRunner.ConvertWithDirectory(converter, input, verify, limit, memory,
+                delegate { return stopCheck; }, delegate(string stage) { if (stage.Contains("SHA-256")) stopCheck = true; }); }, "Caller can cancel while verifying large files.");
+            Require(!File.Exists(verify), "Cancellation at the checksum step must leave no output."); NoJobs(root);
             Throws<IOException>(delegate { ScvConversionRunner.ConvertWithDirectory(converter, input, target, limit, memory, null, null); }, "Existing SCV must not be overwritten.");
             Require(ScvConversionRunner.Digest(target) == saved, "Existing output bytes must remain unchanged."); NoJobs(root);
             string small = Path.Combine(root, "too-small.scv");

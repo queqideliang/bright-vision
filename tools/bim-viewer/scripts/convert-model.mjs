@@ -2,10 +2,11 @@ import { open, stat, unlink, link } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { convertBvPackage } from '../src/export/index.ts';
-import { convertBvPackageToScvFile, resolveConversionLimits } from './stream-scv.mjs';
+import { convertBvPackageToScvFile, resolveConversionLimits, SCV_ZIP32_ENTRY_MAX_BYTES } from './stream-scv.mjs';
 
 const help = `Convert a BV model ZIP locally to GLB or SCV (3D + attributes).
-Usage: npm run convert:model -- <input.zip> <output.glb|output.scv> [--unit m|mm|ft] [--max-mib 512] [--memory-mib 4096]
+Usage: npm run convert:model -- <input.zip> <output.glb|output.scv> [--unit m|mm|ft] [--max-mib N] [--memory-mib N] [--fast]
+--fast chooses lossless level 1 deflate for SCV. Default SCV maximum is 4 GiB minus 2 bytes.
 The input is unchanged. Output must not already exist. No model is uploaded.
 Unknown source units require --unit. SCV writes all properties and a shared-mesh GLB through local temporary files.
 --max-mib limits the final compressed SCV; its raw GLB/JSON entries retain separate ZIP32/GLB limits.
@@ -18,15 +19,17 @@ async function main() {
   const input = path.resolve(args[0]), output = path.resolve(args[1]);
   const format = path.extname(output).slice(1).toLowerCase();
   if (format !== 'glb' && format !== 'scv') throw new Error('Output extension must be .glb or .scv.');
-  let unit, maxBytes = 512 * 1024 ** 2, memoryBytes = 4096 * 1024 ** 2;
+  let unit, fastCompression = false, maxBytes = format === 'scv' ? SCV_ZIP32_ENTRY_MAX_BYTES : 512 * 1024 ** 2;
+  let memoryBytes = (format === 'scv' ? 16384 : 4096) * 1024 ** 2;
   for (let i = 2; i < args.length; i += 2) {
+    if (args[i] === '--fast' && format === 'scv') { fastCompression = true; i--; continue; }
     const value = args[i + 1];
     if (args[i] === '--unit' && ['m', 'mm', 'ft'].includes(value)) unit = value;
     else if (args[i] === '--max-mib' && Number.isFinite(Number(value)) && Number(value) > 0) maxBytes = Number(value) * 1024 ** 2;
     else if (args[i] === '--memory-mib' && Number.isFinite(Number(value)) && Number(value) > 0) memoryBytes = Number(value) * 1024 ** 2;
     else throw new Error(`Invalid argument: ${args[i]} ${value ?? ''}\n${help}`);
   }
-  if (!Number.isSafeInteger(maxBytes) || maxBytes > (format === 'scv' ? 0x7fffffff : 0xffffffff)) throw new Error(`--max-mib exceeds the ${format.toUpperCase()} output limit.`);
+  if (!Number.isSafeInteger(maxBytes) || maxBytes > (format === 'scv' ? SCV_ZIP32_ENTRY_MAX_BYTES : 0xffffffff)) throw new Error(`--max-mib exceeds the ${format.toUpperCase()} output limit.`);
   if (!Number.isSafeInteger(memoryBytes)) throw new Error('--memory-mib must specify a positive, finite byte budget.');
   const info = await stat(input);
   if (!info.isFile()) throw new Error('The input must be a BV model ZIP file.');
@@ -48,7 +51,7 @@ async function main() {
     } };
     const limits = resolveConversionLimits(memoryBytes);
     if (format === 'scv') {
-      const result = await convertBvPackageToScvFile(modelSource, path.basename(input), output, { unit, maxBytes, memoryBytes, limits });
+      const result = await convertBvPackageToScvFile(modelSource, path.basename(input), output, { unit, maxBytes, memoryBytes, limits, fastCompression });
       console.log(JSON.stringify({ output, format, bytes: result.byteLength, sha256: result.sha256, stats: result.stats, geometryEstimate: result.geometryEstimate, warnings: result.warnings }, null, 2));
       return;
     }

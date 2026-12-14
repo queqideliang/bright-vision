@@ -2,7 +2,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][string]$OutputPath,
-    [string]$ReferenceCache = (Join-Path $PSScriptRoot '..\..\revit-reference-cache')
+    [string]$ReferenceCache = (Join-Path $PSScriptRoot '..\..\revit-reference-cache'),
+    [switch]$PropertyProfileOnly
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -24,6 +25,7 @@ foreach ($variant in @('legacy','2024')) {
     # 独立隐藏的子进程捕获输出，避免新建控制台进程影响外层自动化管道生命周期。
     $start = New-Object Diagnostics.ProcessStartInfo
     $start.FileName = $exe; $start.UseShellExecute = $false; $start.CreateNoWindow = $true
+    if ($PropertyProfileOnly) { $start.Arguments = '--property-profile' }
     $start.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
     $start.RedirectStandardOutput = $true; $start.RedirectStandardError = $true
     $fixtureProcess = [Diagnostics.Process]::Start($start)

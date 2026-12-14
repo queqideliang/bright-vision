@@ -41,6 +41,29 @@ internal static class GeometryBatchFixture
 
     private static void Tests()
     {
+        // Alternating active prefixes exercise clearing of pooled slots and
+        // ensure that a later flush never mutates an earlier output.
+        var workspace = new ExactVertexWeld.Workspace(60000);
+        var p = new double[180000]; var n = new double[p.Length]; var uv = new double[120000];
+        for (int i = 0; i < 60000; i++) p[3 * i] = i;
+        var full = workspace.Weld(p, n, uv, 60000);
+        Check(full.UniqueVertices == 60000 && full.Indices[59999] == 59999, "Maximum slot index lost");
+        Array.Clear(p, 0, p.Length);
+        p[3] = BitConverter.Int64BitsToDouble(Int64.MinValue);
+        n[6] = 1; uv[6] = Double.Epsilon;
+        var tiny = workspace.Weld(p, n, uv, 6);
+        Check(tiny.UniqueVertices == 4 && tiny.Indices[4] == 0 && tiny.Indices[5] == 0, "Signed zero, UV seam or normal merged");
+        Check(BitConverter.DoubleToInt64Bits(tiny.Positions[3]) == Int64.MinValue, "Signed zero changed");
+        var next = workspace.Weld(p, n, uv, 60000);
+        Check(next.UniqueVertices == 4 && next.Indices[59999] == 0, "Old hash slots survived a smaller prefix");
+        Check(full.Positions[59999 * 3] == 59999, "Previous output mutated");
+        var indexed = ExactVertexWeld.Apply(p, new[] { 59999, 3, 2, 1, 0, 1 }, n, uv);
+        Check(String.Join(",", indexed.Indices) == "0,3,2,1,0,1", "Indexed winding changed");
+        p[9] = Double.PositiveInfinity;
+        Check(workspace.Weld(p, n, uv, 3).UniqueVertices == 3, "Unused suffix entered a batch");
+        bool nonfinite = false;
+        try { workspace.Weld(p, n, uv, 6); } catch (InvalidDataException) { nonfinite = true; }
+        Check(nonfinite, "Non-finite active tuple was accepted");
         var emitted = new List<GeometryBatch>(); var input = new List<GeometryVertex[]>(); double[] matrix = PackageWriter.Identity();
         // Rotation + reflection + translation: determinant remains negative;
         // the batching stage must not bake, reverse, or normalize this transform.
@@ -49,7 +72,7 @@ internal static class GeometryBatchFixture
         for (int i = 0; i < 11; i++) { buffer.Begin("same", matrix); GeometryVertex[] triangle = Triangle(10000 + i * 3); input.Add(triangle); Add(buffer, triangle); }
         buffer.Flush(); Check(emitted.Count == 3, "Consecutive faces did not compact to bounded batches");
         Check(buffer.PeakPendingTriangles == 4 && buffer.PendingTriangles == 0 && buffer.AcceptedTriangles == 11, "Counters");
-        Check(buffer.RetainedArrayBytes == 4 * 204, "Bounded retained arrays"); Verify(emitted, input, matrix);
+        Check(buffer.RetainedArrayBytes == 4 * 192 + 32 * sizeof(ushort), "Bounded retained arrays"); Verify(emitted, input, matrix);
         Check(!Object.ReferenceEquals(emitted[0].Positions, emitted[1].Positions), "Emitted arrays alias later reuse");
 
         emitted.Clear(); buffer = new GeometryBatchBuffer(20000, Metres, emitted.Add); buffer.Begin("repeat", matrix);

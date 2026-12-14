@@ -212,6 +212,8 @@ function geometry(value: unknown, geometryId: string, memory: ImportMemoryBudget
 export interface ParseModelOptions {
   /** Worker 使用 indexed 传输；默认 eager 保持已有直接解析调用方的属性接口。 */
   propertyMode?: 'eager' | 'indexed';
+  /** Headless SCV writes source images as bytes. No GPU renderer, image decoder or picking index is created. */
+  target?: 'scv-file';
   /** Geometry is fully checked and budgeted before ownership can move to the renderer. */
   onGeometry?: (preview: BimModel) => void;
   requestedProperty?: () => string | null;
@@ -559,8 +561,12 @@ export async function parseModelZip(
   report('估计场景和图片内存', 0.95);
   timings?.phase('modelAssembly');
   if (retainParameterIndices) memory.reserve(propertyCacheBytes, '按需属性缓存预算', propertyCacheBytes);
-  const renderBudget = estimateRenderBudget({ components, nodes, geometries, materials, textures }, memory);
-  for (const [name, copies] of renderBudget.textureCopies) {
+  // Preserve all archive, image header, geometry and property validation. The
+  // file writer checks its own transformed buffers and streamed ZIP entries.
+  // Never waive display budgets if a caller asks for a preview.
+  const renderBudget = options.target === 'scv-file' && !options.onGeometry ? undefined :
+    estimateRenderBudget({ components, nodes, geometries, materials, textures }, memory);
+  if (renderBudget) for (const [name, copies] of renderBudget.textureCopies) {
     const dimensions = imageSizes.get(name)!;
     // Raw file retention is counted above. Include decoded RGBA, upload/mipmap and
     // transient pixel copies per actual TextureLoader cache key, before any decoder runs.
@@ -574,7 +580,7 @@ export async function parseModelZip(
     parameterDictionary: undefined,
 
     components, geometries, nodes, materials, textures, levels, warnings,
-    resourceEstimates: { renderCpuBytes: renderBudget.bytes, renderGpuBytes: renderBudget.gpuBytes, renderObjectBytes: renderBudget.objectBytes },
+    resourceEstimates: renderBudget && { renderCpuBytes: renderBudget.bytes, renderGpuBytes: renderBudget.gpuBytes, renderObjectBytes: renderBudget.objectBytes },
     stats: { components: components.length, geometries: Object.keys(geometries).length, triangles, nodes: Object.keys(nodes).length },
   };
   if (staged) {
