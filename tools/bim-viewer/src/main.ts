@@ -13,7 +13,7 @@ import { finishGeometryPreview } from './staged-model.ts';
 import { ModelViewer } from './viewer/model-viewer.ts';
 import type { ArchiveChoice } from './import/packages.ts';
 import type { ArchiveReference } from './desktop.d.ts';
-import { UNCLASSIFIED_CATEGORY, visibleTreeRows } from './component-index.ts';
+import { UNCLASSIFIED_CATEGORY, visibleTreeRows, revitElementId } from './component-index.ts';
 import type { IndexRecord, IndexResult, TreeGroup } from './component-index.ts';
 import { compactView, expandView, modelViewKey, readSavedViews } from './saved-views.ts';
 import type { SavedView } from './saved-views.ts';
@@ -80,7 +80,7 @@ app.innerHTML = `
   <main class="workspace" data-panel="canvas">
     <aside id="model-tree" class="left-panel panel" aria-label="模型构件">
       <div class="panel-title"><h2>模型结构</h2><span id="component-count" class="count">0</span></div>
-      <div class="filters"><label class="search-field">${icon('search')}<input id="search" type="search" placeholder="搜索名称、ID 或族" aria-label="搜索构件" disabled /></label>
+      <div class="filters"><label class="search-field">${icon('search')}<input id="search" type="search" placeholder="名称、族、ID 或 Revit #编号" aria-label="搜索构件" disabled /></label>
         <label class="filter-label">楼层<select id="level-filter" aria-label="按楼层筛选" disabled><option value="">全部楼层</option></select></label>
         <label class="filter-label">类别<select id="category-filter" aria-label="按类别筛选" disabled><option value="">全部类别</option></select></label>
       </div>
@@ -566,7 +566,9 @@ function renderList() {
         name.title = name.textContent;
         const subtitle = document.createElement('span');
         subtitle.className = 'component-subtitle';
-        subtitle.textContent = `${c.category || tr("未分类")} · ${c.id}`;
+        const revitId = revitElementId(model, c);
+        subtitle.textContent = `${revitId ? 'Revit #' + revitId + ' · ' : ''}${c.category || tr("未分类")} · ${c.id}`;
+        subtitle.title = subtitle.textContent;
         button.append(name, subtitle);
         button.onclick = event => {
             if (event.shiftKey && selectionAnchor >= 0) {
@@ -729,7 +731,12 @@ function renderProperties() {
     } else renderGroups(c[propertyTab], groups);
     target.append(groups);
 }
-async function prepareIndex(next: BimModel, id: number) {
+// Staged ZIPs can finish loading properties either before or after the first
+// frame. Publish the IDs only when both the preview index and source data exist.
+function indexPreviewSources(next: BimModel) {
+    indexWorker?.postMessage({ type: 'sources', ids: next.components.map(c => revitElementId(next, c)) });
+}
+async function prepareIndex(next: BimModel, id: number, staged: boolean) {
     const records: IndexRecord[] = [];
     const faces = new Float64Array(next.components.length);
     let start = performance.now();
@@ -743,7 +750,8 @@ async function prepareIndex(next: BimModel, id: number) {
         }
         faces[index] = triangles;
         records.push({ id: component.id, name: component.name, category: component.category, categoryCode: component.categoryCode ?? '',
-            family: component.family, type: component.type, levels: component.levelNames, triangles });
+            family: component.family, type: component.type, levels: component.levelNames, triangles,
+            revitId: staged ? undefined : revitElementId(next, component) });
         if (performance.now() - start > 12) {
             await new Promise(resolve => setTimeout(resolve, 0));
             if (id !== loadId)
@@ -990,7 +998,7 @@ async function displayModel(next: BimModel, id: number, staged = false) {
     publishLoadTimings();
     setProgress(tr("准备三维场景"), 64);
     try {
-        const indexBuild = await prepareIndex(next, id);
+        const indexBuild = await prepareIndex(next, id, staged);
         loadTimings.mark('componentIndexDispatched');
         if (id !== loadId)
             return;
@@ -1009,6 +1017,7 @@ async function displayModel(next: BimModel, id: number, staged = false) {
         if (id !== loadId)
             return;
         model = next;
+        if (staged && !engineeringPending) indexPreviewSources(next);
         exportModel = Object.assign(exportSource, { indexedProperties: next.indexedProperties, parameterDictionary: next.parameterDictionary });
         if (!staged) {
             componentMap = new Map(next.components.map((c, index) => [c.id, index]));
@@ -1099,7 +1108,9 @@ function startArchiveWorker(file: File | ArchiveReference, name: string, id: num
             priorityProperty = null;
             timings?.mark('propertyStoreBound');
             if (workerOrdinal !== undefined) timings?.workerReceived(workerOrdinal, event.data.timings);
-            if (model) {
+            if (model === geometryPreview) {
+                indexPreviewSources(model);
+                filterList();
                 timings?.mark('fullModelReady');
                 window.dispatchEvent(new CustomEvent('bv-model-ready', { detail: { name: model.name, components: model.components.length } }));
                 renderProperties(); updateActions(); reviewPanel.refresh();

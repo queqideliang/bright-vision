@@ -4,6 +4,8 @@
 
 Open a local IFC or a Revit-exported BV ZIP to inspect geometry, select elements, read properties, measure and section the model. The community tools run on your device. The hosted workbench also provides optional account-based project services and Copilot.
 
+[See the 48-door review walkthrough](https://bim-ai.netlify.app/?lang=en#engineering). Search a BV ZIP by source Revit element ID in the current web workbench or a Viewer built from the latest source. The published desktop installer has not been updated.
+
 [BRIGHT Academy](https://bim-ai.netlify.app/academy) offers 21 lessons in Chinese across four tracks covering BIM delivery, smart hardware, IoT and AI in engineering. [Find an IFC element by equipment tag](https://bim-ai.netlify.app/academy?lesson=bim-01) · [Course discussions](https://bim-ai.netlify.app/academy?discuss=all) · [Learning records](https://bim-ai.netlify.app/academy?view=records)
 
 Guest progress stays in this browser. Sign in with your BRIGHT account to sync progress, import local completions by choice and join discussions under an alias. Other learners can see these discussions. Posts in the [original ESP32 course and local forum](https://bim-ai.netlify.app/learn/index.html) stay on your device. [Customer demo](https://bim-ai.netlify.app/learn/showcase.html)

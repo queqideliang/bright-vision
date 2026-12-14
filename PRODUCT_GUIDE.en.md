@@ -6,6 +6,14 @@
 4. Review changed or ambiguous GlobalIds before confirming an asset match. The comparison covers available properties and source quantities. Review geometry separately. In the hosted candidate, export the revision binding list and import it in **Operations** within the same project to review links to existing work orders and evidence.
 5. The hosted Operations geometry preview accepts GLB, glTF with its referenced files, OBJ with MTL and textures, and STL. Select companion files together and confirm source units. Mesh formats supply geometry; BIM quantity fields must come from a semantic model. In-page telemetry and patrol demonstrations are marked as simulations.
 
+## Find a component by its source Revit ID
+
+See the [48-door review walkthrough](https://bim-ai.netlify.app/?lang=en#engineering). These steps apply to the [current web workbench](https://bim-ai.netlify.app/workbench) and a Viewer built from the latest source. The published desktop installer has not been updated.
+
+1. Open a BV ZIP that includes source identifiers. Get the complete ElementId from Revit or a review record for the same model revision.
+2. In **Model hierarchy**, type `Revit #` followed by the full number. You can also enter `#` followed by the number or just the digits. Digits can also match ordinary text, so check the `Revit #` label in the results.
+3. One source can have several placements. Filter by level and category, select the component and check its properties. If there are no results, clear the filters and check the revision and exported source information. IFC GlobalIds and Revit ElementIds are separate identifiers.
+
 ## Trace a quantity export
 
 Build the Viewer from the current main branch and open a local file. Compare the CSV revision digest with the SHA-256 of the original IFC or BV ZIP. Check the source file, scope and UTC export time. If a digest is unavailable, reopen the original file and export again.

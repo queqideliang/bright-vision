@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedUtc": "2026-12-14T03:59:36.803Z",
+  "generatedUtc": "2026-12-14T07:24:40.232Z",
   "repository": "queqideliang/bright-vision",
   "releases": {
     "revit": "1.15.7",
@@ -8,7 +8,7 @@
     "web": "2026.12.11"
   },
   "counts": {
-    "files": 492,
+    "files": 493,
     "legalFiles": 5,
     "publicMetadataFiles": 11
   },
@@ -320,13 +320,13 @@
     },
     {
       "path": "tools/bim-viewer/src/component-index.ts",
-      "bytes": 5670,
-      "sha256": "6a7d27308135fc527e41b59519468e23a3b0c689aba8ed727d30e4923e6d832a"
+      "bytes": 6959,
+      "sha256": "5295bbd50c372ceded320b4786ed236bcfa7f08a88fb6e9a90432e44b9383062"
     },
     {
       "path": "tools/bim-viewer/src/component-index.worker.ts",
-      "bytes": 891,
-      "sha256": "c61f61cc2e229177da665544d26c9e27859185a9ad8dbf4bf3f9af45b859b491"
+      "bytes": 1056,
+      "sha256": "cdcfee12d19ea47a0d764fc445085b9a5de128fca423821c440cad427f6da10e"
     },
     {
       "path": "tools/bim-viewer/src/delivery-review.ts",
@@ -385,8 +385,8 @@
     },
     {
       "path": "tools/bim-viewer/src/i18n.ts",
-      "bytes": 43469,
-      "sha256": "59e01c132da82940078487709256427cf651cf60b33b209a8719b27a218719b1"
+      "bytes": 43481,
+      "sha256": "6f953fe5c44d7a00b6e57a430cb8ff544b9714d3ff00808660ad52aef63a2e8c"
     },
     {
       "path": "tools/bim-viewer/src/ifc.worker.ts",
@@ -460,8 +460,8 @@
     },
     {
       "path": "tools/bim-viewer/src/main.ts",
-      "bytes": 106116,
-      "sha256": "4efbe226b0050267103e3058e977e9fc8fb7a6762748569b6ad2334719a47520"
+      "bytes": 106866,
+      "sha256": "92f6212312987929f462c88804f315e93f78851b5cce634ffb2c2ae9f30e9afc"
     },
     {
       "path": "tools/bim-viewer/src/model-assistant.ts",
@@ -1012,6 +1012,11 @@
       "path": "tools/bim-viewer/tests/revit-host-verifier.test.mjs",
       "bytes": 9517,
       "sha256": "391b2271566ad5c026e95dc3e55c5f7d3a274b81f4bc346d51b45b88c5e9758f"
+    },
+    {
+      "path": "tools/bim-viewer/tests/revit-index.test.ts",
+      "bytes": 4278,
+      "sha256": "56bc99eb98c649e5da55c8e7de1dca2bcd90c4b563b6f0522b059a0c3a593510"
     },
     {
       "path": "tools/bim-viewer/tests/saved-views.test.ts",
@@ -2534,23 +2539,23 @@
     },
     {
       "path": "PRODUCT_GUIDE.en.md",
-      "bytes": 6352,
-      "sha256": "617f5d95db8535f06f647b9313cfb727be3139984e66a79f291c9ec910656ed5"
+      "bytes": 7305,
+      "sha256": "74de2d6ac597787cf9c6529881db17b5ce271f5467b16979268036f5f73151d3"
     },
     {
       "path": "PRODUCT_GUIDE.md",
-      "bytes": 16426,
-      "sha256": "906a547f8ae453ac4dc8337a76b80d0399a399bbae44a0fee36706a62a51be4a"
+      "bytes": 17333,
+      "sha256": "c77f379f276cbb0fb80b00765de1a07640286eeb48b86f1c8345d100165feb10"
     },
     {
       "path": "README.en.md",
-      "bytes": 3152,
-      "sha256": "c6386e9fdcc71f76434800ebffbfb649481202cddf25c0f4855ed0802640e870"
+      "bytes": 3408,
+      "sha256": "ed933772adb05a802688d2b9520842e8345da207f963839752eadaf1d9297a49"
     },
     {
       "path": "README.md",
-      "bytes": 9970,
-      "sha256": "8d500551c9d1419fd7b63ae022b79c74ef622cc3c807e2a9c6ee3df29a4b1b76"
+      "bytes": 10213,
+      "sha256": "c8cdc7762d4370d66a26e1a546a7615dda440a8fe2c38c9ffce3b6b5fd968095"
     },
     {
       "path": "SECURITY.md",

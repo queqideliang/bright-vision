@@ -1,6 +1,22 @@
+import type { BimComponent, BimModel } from './model.ts';
+
 export interface IndexRecord {
   id: string; name: string; category: string; family: string; type: string;
-  categoryCode: string; levels: string[]; triangles: number;
+  categoryCode: string; levels: string[]; triangles: number; revitId?: string;
+}
+
+// Use the source ID rather than the scene record ID. Compact BV archives keep
+// [UniqueId, ElementId, DocumentScope, LinkInstanceScope] in a shared string
+// table. Do not decode all instance properties just to build a search index.
+export function revitElementId(model: Pick<BimModel, 'source' | 'indexedProperties' | 'parameterDictionary'>,
+  c: Pick<BimComponent, 'properties' | 'propertyRefs' | 'quantitySnapshot'>): string | undefined {
+  if (model.source?.format === 'IFC') return;
+  const ref = c.propertyRefs?.[0];
+  const source = ref ? model.indexedProperties?.records[ref]?.source : undefined;
+  const id = (model.indexedProperties
+    ? source && model.parameterDictionary?.strings[source[1]]
+    : c.properties['来源标识']?.ElementId) ?? c.quantitySnapshot?.sourceElement.elementId;
+  return typeof id === 'string' && /^\d+$/.test(id) ? id : undefined;
 }
 export interface ComponentFilter { search: string; level: string; category: string; }
 export interface TreeGroup {
@@ -37,6 +53,11 @@ export class ComponentIndex {
     }
   }
 
+  setRevitIds(ids: (string | undefined)[]) {
+    if (ids.length !== this.records.length) throw new Error('构件来源索引数量不一致。');
+    for (let i = 0; i < ids.length; i++) this.records[i].revitId = ids[i];
+  }
+
   private append(map: Map<string, number[]>, key: string, index: number) {
     let values = map.get(key);
     if (!values) { values = []; map.set(key, values); }
@@ -50,6 +71,7 @@ export class ComponentIndex {
     const level = filter.level ? this.byLevel.get(filter.level) ?? [] : undefined;
     const source = category && level ? (category.length < level.length ? category : level) : category ?? level;
     const search = normalize(filter.search.trim());
+    const revitId = /^(?:revit\s*)?#?\s*(\d+)$/.exec(search)?.[1];
     const roots = new Map<string, Branch>();
     const categories = new Map<string, CategorySummary>();
     const heavy: { index: number; triangles: number }[] = [];
@@ -59,7 +81,7 @@ export class ComponentIndex {
       const record = this.records[index]!;
       if (hasCategory && record.category !== categoryKey) continue;
       if (filter.level && !record.levels.includes(filter.level)) continue;
-      if (search && !this.searchTexts[index]!.includes(search)) continue;
+      if (search && !(revitId && revitId === record.revitId) && !this.searchTexts[index]!.includes(search)) continue;
       let summary = categories.get(record.category);
       if (!summary) { summary = { name: record.category, count: 0, triangles: 0 }; categories.set(record.category, summary); }
       summary.count++; summary.triangles += record.triangles;

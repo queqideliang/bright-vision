@@ -201,7 +201,7 @@ export const englishMessages: Readonly<Record<string, string>> = {
   '安装 / 修复插件': 'Install / repair plugin', '卸载插件': 'Uninstall plugin',
   '使用说明': 'Help', '更新': 'Update', '打开模型': 'Open model', '切换界面语言': 'Switch interface language',
   '模型构件': 'Model components', '模型结构': 'Model hierarchy',
-  '搜索名称、ID 或族': 'Search name, ID, or family', '搜索构件': 'Search components',
+  '名称、族、ID 或 Revit #编号': 'Name, family, ID or Revit #', '搜索构件': 'Search components',
   '楼层': 'Level', '类别': 'Category', '按楼层筛选': 'Filter by level', '按类别筛选': 'Filter by category',
   '全部楼层': 'All levels', '全部类别': 'All categories',
   '尚未打开模型': 'No model is open', '未打开模型': 'No model open',
