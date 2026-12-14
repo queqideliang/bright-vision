@@ -6,6 +6,7 @@ BRIGHT VISION 是面向建筑与工程交付的开源社区 BIM 工具集，包�
 
 - **在线工作台**　[打开自己的 IFC 或 BV ZIP](https://bim-ai.netlify.app/workbench) · [体验幼儿园和 Copilot](https://bim-ai.netlify.app/workbench?demo=kindergarten&tool=copilot) · [下载独立浏览器 Viewer](https://github.com/queqideliang/bright-vision/releases)
 - **学习与演示**　[AI 学习中心与硬件学习论坛](https://bim-ai.netlify.app/learn/index.html) · [客户演示](https://bim-ai.netlify.app/learn/showcase.html)。学习进度和帖子仅保存在当前浏览器。
+- **[ESP32-S3 中文互动实验台](https://bim-ai.netlify.app/learn/esp-labs/index.html#/lessons?lang=zh)**　从[第 05 课 LED 实验](https://bim-ai.netlify.app/learn/esp-labs/index.html?course=05#/lessons/02?lang=zh)开始，在浏览器模拟调光、阅读代码，再带着实验链接回原课提问。官网实验台基于 Abderrehmen Gharsallah 的 [esp-labs-web](https://github.com/agharsallah/esp-labs-web) 和 [esp-labs](https://github.com/agharsallah/esp-labs)（MIT）。
 - **完整产品说明与使用边界**：[产品说明书（公开版）](PRODUCT_GUIDE.md) · [Revit 插件功能指南](tools/bright-revit-exporter/USER_GUIDE.md)
 
 ## 最新版本下载

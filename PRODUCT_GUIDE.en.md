@@ -16,4 +16,23 @@ IFC exports include IfcProject.GlobalId. Within grouped rows, read the component
 
 Follow the ESP32 course in the [AI Learning Center](https://bim-ai.netlify.app/learn/index.html) or open the [customer demo](https://bim-ai.netlify.app/learn/showcase.html). Both are in Chinese. Course progress and forum posts stay in the current browser. A shared page link excludes local posts.
 
+### ESP32-S3 interactive labs
+
+Open the hosted [ESP32-S3 labs in Chinese](https://bim-ai.netlify.app/learn/esp-labs/index.html#/lessons?lang=zh) to run simulations and read example code, or choose a course below. In course 05, adjust the LED brightness and return to the original course to ask a question. The editor includes the lab link. Add your observations and save the draft as a post. Posts stay in this browser without cloud sync.
+
+The main BRIGHT course uses a classic ESP32. The simulator uses an ESP32-S3. Verify the pinout and firmware for your own board before applying an example. The simulator has no physical serial connection and cannot flash a device.
+
+| BRIGHT course | S3 lab or reference |
+| --- | --- |
+| 00 | [Compare development tools and board detection](https://bim-ai.netlify.app/learn/esp-labs/index.html?course=00#/lessons/00?lang=zh) |
+| 01 | [Identify the data cable and the two USB interfaces on the S3](https://bim-ai.netlify.app/learn/esp-labs/index.html?course=01#/lessons/00?lang=zh) |
+| 02 | [Read the simulated serial log and compare heartbeat intervals](https://bim-ai.netlify.app/learn/esp-labs/index.html?course=02#/lessons/01?lang=zh) |
+| 04 | [Locate GPIO numbers on the S3 pinout](https://bim-ai.netlify.app/learn/esp-labs/index.html?course=04#/datasheet/pins?lang=zh) |
+| 05 | [Adjust LED brightness and trace breadboard connections](https://bim-ai.netlify.app/learn/esp-labs/index.html?course=05#/lessons/02?lang=zh) |
+| 06 | [Inspect I²C addresses and acknowledgement bits](https://bim-ai.netlify.app/learn/esp-labs/index.html?course=06#/datasheet/blocks/i2c?lang=zh) |
+| 07 | [Compare display updates on SPI and I²C OLED screens](https://bim-ai.netlify.app/learn/esp-labs/index.html?course=07#/lessons/03?lang=zh) |
+| 09 | [Distinguish Wi-Fi discovery from joining a network](https://bim-ai.netlify.app/learn/esp-labs/index.html?course=09#/lessons/W1?lang=zh) |
+
+The hosted labs build on [esp-labs-web](https://github.com/agharsallah/esp-labs-web) and [esp-labs](https://github.com/agharsallah/esp-labs), both distributed under the MIT License. Copyright (c) 2026 Abderrehmen Gharsallah.
+
 [Start the workbench](https://bim-ai.netlify.app/workbench) · [Downloads and checksums](https://github.com/queqideliang/bright-vision/releases) · [Revit guide](tools/bright-revit-exporter/USER_GUIDE.md)

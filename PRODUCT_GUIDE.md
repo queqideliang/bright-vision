@@ -20,6 +20,25 @@ IFC 量表还记录 IfcProject.GlobalId。分组时，构件标识、IFC GlobalI
 
 在 [AI 学习中心](https://bim-ai.netlify.app/learn/index.html) 跟随 ESP32 智能硬件课程练习，或在学习论坛记录问题。进度和帖子只保存在当前浏览器。分享链接可让同事打开公开页面，无法传送本机帖子。客户交流时可直接打开[客户演示](https://bim-ai.netlify.app/learn/showcase.html)。
 
+### ESP32-S3 中文互动实验台
+
+在官网的 [ESP32-S3 互动实验台](https://bim-ai.netlify.app/learn/esp-labs/index.html#/lessons?lang=zh) 中可以运行模拟实验、阅读示例代码。也可以从下表进入对应实验。以第 05 课为例，调节 LED 亮度后，选择返回原课提问，写帖框会自动带上实验链接。补充观察到的现象后保存。帖子仅保存在当前浏览器，不会同步到云端。
+
+BRIGHT 主课使用经典 ESP32。实验台模拟的是 ESP32-S3，板型、引脚和固件有差异，请按实际开发板确认接线与固件。实验台不连接真实串口，也不向开发板刷写程序。
+
+| BRIGHT 课号 | 对应的 S3 实验或参考资料 |
+| --- | --- |
+| 00 | [认识开发工具，比较两套开发环境](https://bim-ai.netlify.app/learn/esp-labs/index.html?course=00#/lessons/00?lang=zh) |
+| 01 | [辨认数据线和 S3 的两种 USB 接口](https://bim-ai.netlify.app/learn/esp-labs/index.html?course=01#/lessons/00?lang=zh) |
+| 02 | [用串口日志和时间戳核对心跳](https://bim-ai.netlify.app/learn/esp-labs/index.html?course=02#/lessons/01?lang=zh) |
+| 04 | [查看 S3 引脚图中的 GPIO 编号](https://bim-ai.netlify.app/learn/esp-labs/index.html?course=04#/datasheet/pins?lang=zh) |
+| 05 | [调节 LED 亮度，观察面包板连通关系](https://bim-ai.netlify.app/learn/esp-labs/index.html?course=05#/lessons/02?lang=zh) |
+| 06 | [查看 I²C 地址与应答位](https://bim-ai.netlify.app/learn/esp-labs/index.html?course=06#/datasheet/blocks/i2c?lang=zh) |
+| 07 | [对比 SPI 彩屏与 I²C OLED 的刷新方式](https://bim-ai.netlify.app/learn/esp-labs/index.html?course=07#/lessons/03?lang=zh) |
+| 09 | [区分 Wi-Fi 扫描与成功入网](https://bim-ai.netlify.app/learn/esp-labs/index.html?course=09#/lessons/W1?lang=zh) |
+
+官网实验台基于 [esp-labs-web](https://github.com/agharsallah/esp-labs-web) 和 [esp-labs](https://github.com/agharsallah/esp-labs)，两者均采用 MIT 许可证。Copyright (c) 2026 Abderrehmen Gharsallah。
+
 ## 在线工作台快速开始
 
 1. 点击「打开自己的模型」读取本机 IFC 或 BV ZIP，或选择「体验幼儿园模型」。访客可以查看属性、测量、剖切和运行基础规则审核。

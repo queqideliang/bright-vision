@@ -6,6 +6,8 @@ Open a local IFC or a Revit-exported BV ZIP to inspect geometry, select elements
 
 [AI Learning Center and hardware forum](https://bim-ai.netlify.app/learn/index.html) · [Customer demo](https://bim-ai.netlify.app/learn/showcase.html). These pages are in Chinese. Progress and posts stay in your current browser.
 
+Try the hosted [ESP32-S3 interactive labs in Chinese](https://bim-ai.netlify.app/learn/esp-labs/index.html#/lessons?lang=zh). In the [course 05 LED lab](https://bim-ai.netlify.app/learn/esp-labs/index.html?course=05#/lessons/02?lang=zh), simulate dimming, read the code and return to the course with a link to the lab in your question. The labs build on [esp-labs-web](https://github.com/agharsallah/esp-labs-web) and [esp-labs](https://github.com/agharsallah/esp-labs) by Abderrehmen Gharsallah (MIT).
+
 Build the Viewer from the current main branch to export quantity CSV files with a **SHA-256 digest** of the local IFC or BV ZIP. IFC exports also identify GlobalIds that occur more than once anywhere in the model. Check individual release notes for features in older downloads.
 
 | Download | Version and scope |
