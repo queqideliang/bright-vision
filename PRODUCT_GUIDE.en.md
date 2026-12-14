@@ -12,13 +12,28 @@ Build the Viewer from the current main branch and open a local file. Compare the
 
 IFC exports include IfcProject.GlobalId. Within grouped rows, read the component IDs, IFC GlobalIds and statuses in the same line order. Import ID columns as text to preserve leading zeros. A `unique` ID occurs once in this revision. Review `duplicate`, `invalid`, `missing` and `not-provided` entries against the source before linking records. BV ZIP exports retain the Revit source references.
 
-## Learning and demos
+## BRIGHT Academy
 
-Follow the ESP32 course in the [AI Learning Center](https://bim-ai.netlify.app/learn/index.html) or open the [customer demo](https://bim-ai.netlify.app/learn/showcase.html). Both are in Chinese. Course progress and forum posts stay in the current browser. A shared page link excludes local posts.
+[BRIGHT Academy](https://bim-ai.netlify.app/academy) offers 21 lessons in Chinese across four tracks. Start with [Find an IFC element by equipment tag](https://bim-ai.netlify.app/academy?lesson=bim-01) to match fan tags to IFC line numbers and GlobalIds.
+
+| Track | Lessons | Practice |
+| --- | ---: | --- |
+| BIM delivery | 4 | Find elements, export quantities and trace corrective work orders to supporting records |
+| Smart hardware | 11 | Follow the [original ESP32 lessons](https://bim-ai.netlify.app/learn/index.html) with ESP Labs simulations |
+| IoT | 3 | Map sensors, identify missing readings and prepare an inspection handover |
+| AI in engineering | 3 | Check AI answers, review criteria and evidence for engineering decisions |
+
+### Progress and discussions
+
+1. Guest progress stays in the current browser. Sign in to Academy with your BRIGHT workbench account to sync progress across devices.
+2. Open [Learning records](https://bim-ai.netlify.app/academy?view=records) in the browser where you completed the lessons. Check your account before importing local completions. The import starts only when you request it.
+3. Sign in and open [Course discussions](https://bim-ai.netlify.app/academy?discuss=all) to start or reply to a topic. Other learners can see your alias and your posts. Use sample data and keep customer and personal details private.
+
+Posts in the original hardware forum always stay in the current browser. Signing in and importing completions never upload those posts. Use the [customer demo](https://bim-ai.netlify.app/learn/showcase.html) to introduce the lessons.
 
 ### ESP32-S3 interactive labs
 
-Open the hosted [ESP32-S3 labs in Chinese](https://bim-ai.netlify.app/learn/esp-labs/index.html#/lessons?lang=zh) to run simulations and read example code, or choose a course below. In course 05, adjust the LED brightness and return to the original course to ask a question. The editor includes the lab link. Add your observations and save the draft as a post. Posts stay in this browser without cloud sync.
+Open the hosted [ESP32-S3 labs in Chinese](https://bim-ai.netlify.app/learn/esp-labs/index.html#/lessons?lang=zh) to run simulations and read example code. Eight hardware lessons have a related experiment or reference below. In course 05, adjust the LED brightness and return to the original course to ask a question. The editor includes the lab link. Add your observations and save the post locally. To involve other learners, start a separate topic in Academy.
 
 The main BRIGHT course uses a classic ESP32. The simulator uses an ESP32-S3. Verify the pinout and firmware for your own board before applying an example. The simulator has no physical serial connection and cannot flash a device.
 

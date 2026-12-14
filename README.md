@@ -5,7 +5,8 @@
 BRIGHT VISION 是面向建筑与工程交付的开源社区 BIM 工具集，包含 **Revit 导出与计量插件（BV）** 与 **独立本地 BIM 查看器**。模型作者可在 Revit 中导出离线模型包（BV ZIP），接收方无需安装 Revit 即可在桌面端或浏览器查看三维模型、核对属性、筛选剖切、检查交付缺项及导出原始量表；查看器也可直接打开标准 IFC2x3 / IFC4 文件（不能直接读取 RVT 源文件）。
 
 - **在线工作台**　[打开自己的 IFC 或 BV ZIP](https://bim-ai.netlify.app/workbench) · [体验幼儿园和 Copilot](https://bim-ai.netlify.app/workbench?demo=kindergarten&tool=copilot) · [下载独立浏览器 Viewer](https://github.com/queqideliang/bright-vision/releases)
-- **学习与演示**　[AI 学习中心与硬件学习论坛](https://bim-ai.netlify.app/learn/index.html) · [客户演示](https://bim-ai.netlify.app/learn/showcase.html)。学习进度和帖子仅保存在当前浏览器。
+- **[BRIGHT Academy](https://bim-ai.netlify.app/academy)**　BIM 工程交付、智能硬件、物联网、AI 工程应用四条路线，共 21 节中文课。[从设备编号找到 IFC 构件](https://bim-ai.netlify.app/academy?lesson=bim-01) · [课程讨论](https://bim-ai.netlify.app/academy?discuss=all) · [学习记录](https://bim-ai.netlify.app/academy?view=records)
+- **学习与演示**　[原版 ESP32 课程与本机论坛](https://bim-ai.netlify.app/learn/index.html) · [客户演示](https://bim-ai.netlify.app/learn/showcase.html)。访客进度保存在当前浏览器。用 BRIGHT 账号登录 Academy 后可同步进度，主动导入本机完成项，并以化名参与其他学员可见的讨论。原论坛帖子始终留在本机。
 - **[ESP32-S3 中文互动实验台](https://bim-ai.netlify.app/learn/esp-labs/index.html#/lessons?lang=zh)**　从[第 05 课 LED 实验](https://bim-ai.netlify.app/learn/esp-labs/index.html?course=05#/lessons/02?lang=zh)开始，在浏览器模拟调光、阅读代码，再带着实验链接回原课提问。官网实验台基于 Abderrehmen Gharsallah 的 [esp-labs-web](https://github.com/agharsallah/esp-labs-web) 和 [esp-labs](https://github.com/agharsallah/esp-labs)（MIT）。
 - **完整产品说明与使用边界**：[产品说明书（公开版）](PRODUCT_GUIDE.md) · [Revit 插件功能指南](tools/bright-revit-exporter/USER_GUIDE.md)
 

@@ -4,7 +4,9 @@
 
 Open a local IFC or a Revit-exported BV ZIP to inspect geometry, select elements, read properties, measure and section the model. The community tools run on your device. The hosted workbench also provides optional account-based project services and Copilot.
 
-[AI Learning Center and hardware forum](https://bim-ai.netlify.app/learn/index.html) · [Customer demo](https://bim-ai.netlify.app/learn/showcase.html). These pages are in Chinese. Progress and posts stay in your current browser.
+[BRIGHT Academy](https://bim-ai.netlify.app/academy) offers 21 lessons in Chinese across four tracks covering BIM delivery, smart hardware, IoT and AI in engineering. [Find an IFC element by equipment tag](https://bim-ai.netlify.app/academy?lesson=bim-01) · [Course discussions](https://bim-ai.netlify.app/academy?discuss=all) · [Learning records](https://bim-ai.netlify.app/academy?view=records)
+
+Guest progress stays in this browser. Sign in with your BRIGHT account to sync progress, import local completions by choice and join discussions under an alias. Other learners can see these discussions. Posts in the [original ESP32 course and local forum](https://bim-ai.netlify.app/learn/index.html) stay on your device. [Customer demo](https://bim-ai.netlify.app/learn/showcase.html)
 
 Try the hosted [ESP32-S3 interactive labs in Chinese](https://bim-ai.netlify.app/learn/esp-labs/index.html#/lessons?lang=zh). In the [course 05 LED lab](https://bim-ai.netlify.app/learn/esp-labs/index.html?course=05#/lessons/02?lang=zh), simulate dimming, read the code and return to the course with a link to the lab in your question. The labs build on [esp-labs-web](https://github.com/agharsallah/esp-labs-web) and [esp-labs](https://github.com/agharsallah/esp-labs) by Abderrehmen Gharsallah (MIT).
 

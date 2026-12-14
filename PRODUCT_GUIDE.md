@@ -16,13 +16,28 @@
 
 IFC 量表还记录 IfcProject.GlobalId。分组时，构件标识、IFC GlobalId 与状态按单元格中的行序一一对应。状态 `unique` 表示本版全模型内唯一。对 `duplicate`、`invalid`、`missing` 和 `not-provided`，请查原模型再决定如何关联。BV ZIP 保留 Revit 来源构件信息。用电子表格打开 CSV 时，将标识列按文本导入，避免丢失前导零。
 
-## 学习论坛与客户演示
+## BRIGHT Academy
 
-在 [AI 学习中心](https://bim-ai.netlify.app/learn/index.html) 跟随 ESP32 智能硬件课程练习，或在学习论坛记录问题。进度和帖子只保存在当前浏览器。分享链接可让同事打开公开页面，无法传送本机帖子。客户交流时可直接打开[客户演示](https://bim-ai.netlify.app/learn/showcase.html)。
+[BRIGHT Academy](https://bim-ai.netlify.app/academy) 提供四条学习路线，共 21 节中文课。第一课[从设备编号找到 IFC 构件](https://bim-ai.netlify.app/academy?lesson=bim-01)用风机案例核对设备编号、IFC 行号和 GlobalId。
+
+| 路线 | 课时 | 练习内容 |
+| --- | ---: | --- |
+| BIM 工程交付 | 4 节 | 定位构件、导出量表、追溯整改工单与交付依据 |
+| 智能硬件 | 11 节 | 打开[原版 ESP32 课程](https://bim-ai.netlify.app/learn/index.html)，配合 ESP Labs 练习 |
+| 物联网 | 3 节 | 关联测点、辨认缺测、编写巡检交接记录 |
+| AI 工程应用 | 3 节 | 核对 AI 回答、审核条件和工程结论的依据 |
+
+### 学习记录与讨论
+
+1. 访客进度保存在当前浏览器。使用工作台同一个 BRIGHT 账号登录 Academy 后，学习进度可在不同设备间同步。
+2. 在保存过记录的浏览器打开[学习记录](https://bim-ai.netlify.app/academy?view=records)，核对当前账号后，按需导入本机已完成的课程。只有主动导入时，这些完成项才会加入账号记录。
+3. 登录后打开[课程讨论](https://bim-ai.netlify.app/academy?discuss=all)，选择课程发起话题或回复。其他学员可以看到你的化名和内容。请用示例数据提问，避免贴出客户资料或个人信息。
+
+原版硬件论坛的帖子始终保存在当前浏览器。登录或导入学习记录都不会上传这些帖子。向客户展示课程时可使用[客户演示](https://bim-ai.netlify.app/learn/showcase.html)。
 
 ### ESP32-S3 中文互动实验台
 
-在官网的 [ESP32-S3 互动实验台](https://bim-ai.netlify.app/learn/esp-labs/index.html#/lessons?lang=zh) 中可以运行模拟实验、阅读示例代码。也可以从下表进入对应实验。以第 05 课为例，调节 LED 亮度后，选择返回原课提问，写帖框会自动带上实验链接。补充观察到的现象后保存。帖子仅保存在当前浏览器，不会同步到云端。
+在官网的 [ESP32-S3 互动实验台](https://bim-ai.netlify.app/learn/esp-labs/index.html#/lessons?lang=zh) 中可以运行模拟实验、阅读示例代码。下表列出八节带拓展实验或资料的硬件课。以第 05 课为例，调节 LED 亮度后，选择返回原课提问，写帖框会自动带上实验链接。补充现象后保存到原版硬件论坛。若希望其他学员参与，请在 Academy 的课程讨论中另发话题。
 
 BRIGHT 主课使用经典 ESP32。实验台模拟的是 ESP32-S3，板型、引脚和固件有差异，请按实际开发板确认接线与固件。实验台不连接真实串口，也不向开发板刷写程序。
 
