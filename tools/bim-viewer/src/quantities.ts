@@ -245,12 +245,66 @@ export function summarizeQuantities(components: readonly BimComponent[], languag
 }
 
 export interface QuantityCsvContext {
+  fileName?: string;
+  projectGlobalId?: string;
+  revision?: string;
+  globalIds?: ReadonlyMap<string, string>;
   ifcSource?: boolean;
   language: QuantityLanguage;
   modelName: string;
   scope: string;
   mode?: QuantityMode;
   quantitySnapshotsExported?: boolean;
+}
+
+/** Read only on export. Large BV archives need not fit in a second ArrayBuffer. */
+export async function quantityFileRevision(file: Blob): Promise<string> {
+  const { sha256 } = await import('@noble/hashes/sha2.js');
+  const hash = sha256.create();
+  const stream = file.stream().getReader();
+  try {
+    for (;;) {
+      const chunk = await stream.read();
+      if (chunk.done) break;
+      hash.update(chunk.value);
+    }
+    return 'sha256:' + Array.from(hash.digest(), byte => byte.toString(16).padStart(2, '0')).join('');
+  } finally {
+    stream.releaseLock();
+    hash.destroy();
+  }
+}
+
+const ifcGlobalId = /^[0-3][0-9A-Za-z_$]{21}$/u;
+
+/** Validate against the entire model, including components outside the export scope. */
+function globalIdColumns(context: QuantityCsvContext) {
+  const counts = new Map<string, number>();
+  for (const value of context.globalIds?.values() ?? []) {
+    if (value) counts.set(value, (counts.get(value) ?? 0) + 1);
+  }
+  return (ids: readonly string[]) => {
+    const values = ids.map(id => context.globalIds?.get(id) ?? '');
+    const states = values.map(value => !value ? (context.ifcSource ? 'missing' : 'not-provided')
+      : !ifcGlobalId.test(value) ? 'invalid' : counts.get(value) === 1 ? 'unique' : 'duplicate');
+    // Do not let a malformed identifier insert a second entry in a grouped cell.
+    return [values.map(value => value.replace(/[\r\n]/gu, ' ') || '—').join('\n'), states.join('\n')];
+  };
+}
+
+function provenance(context: QuantityCsvContext): string[][] {
+  const en = context.language === 'en';
+  const revision = context.revision && /^sha256:[0-9a-f]{64}$/u.test(context.revision) ? context.revision : '';
+  const project = context.projectGlobalId && ifcGlobalId.test(context.projectGlobalId) ? context.projectGlobalId : '';
+  return [
+    [en ? 'Source file' : '源文件', context.fileName || context.modelName],
+    ['IfcProject.GlobalId', project || (en ? 'Unverified' : '未核实')],
+    [en ? 'Model revision' : '模型版本摘要', revision || (en ? 'No verified digest' : '无可核对摘要')],
+    [en ? 'GlobalId status' : 'GlobalId 状态说明', en
+      ? 'In component ID order. Values are unique within this model, duplicate, missing, invalid or not-provided.'
+      : '与构件标识逐行对应。unique 本版唯一，duplicate 重复，missing 缺失，invalid 无效，not-provided 未提供。'],
+    [en ? 'Exported (UTC)' : '导出时间 (UTC)', new Date().toISOString()],
+  ];
 }
 
 export function spreadsheetText(value: string): string {
@@ -303,30 +357,33 @@ export function ifcFieldTotal(field: IfcQuantityField, ids: readonly string[]): 
 
 export function ifcFieldCsv(rows: readonly QuantityRow[], summary: QuantityRow, field: IfcQuantityField, context: QuantityCsvContext): string {
   const en = context.language === 'en';
+  const identity = globalIdColumns({ ...context, ifcSource: true });
   const { group, name, metric, measurementMethod } = field.definition;
   const unit = QUANTITY_DEFINITIONS[metric].unit;
   const lines: (string|number|null)[][] = [
     [en ? 'Model' : '模型', context.modelName], [en ? 'Scope' : '范围', context.scope],
+    ...provenance(context),
     [en ? 'Source' : '来源', 'IFC IfcElementQuantity'], [en ? 'Set' : '数量集', group],
     [en ? 'Field' : '字段', name], [en ? 'Quantity type' : '数量类型', 'IfcQuantity'+metric[0]!.toUpperCase()+metric.slice(1)],
     [en ? 'Measurement method' : '计量方法', measurementMethod ?? ''],
     [en ? 'Grouping' : '分组', context.mode ?? 'component'],
     [en?'Name':'名称',en?'Category':'类别',en?'Level':'楼层',en?'Objects':'构件数',name+' ('+unit+')',
-      en?'Available':'有效数',en?'Missing':'缺失数',en?'Invalid':'无效数',en?'Unavailable':'单位不可用数',en?'Overflow':'溢出',en?'Component IDs':'构件标识'],
+      en?'Available':'有效数',en?'Missing':'缺失数',en?'Invalid':'无效数',en?'Unavailable':'单位不可用数',en?'Overflow':'溢出',en?'Component IDs':'构件标识',
+      'IFC GlobalId', en ? 'GlobalId status' : 'GlobalId 状态'],
   ];
   for (const row of [...rows, summary]) {
     const sum = ifcFieldTotal(field,row.componentIds);
     lines.push([row.label,row.category,row.level,row.count,sum.value,sum.available,sum.missing,sum.invalid,sum.unavailable,Number(sum.overflow),
-      row === summary ? '' : row.componentIds.join(', ')]);
+      row === summary ? '' : row.componentIds.join('\n'), ...identity(row === summary ? [] : row.componentIds)]);
   }
   lines.push([], [en?'Component ID':'构件标识',en?'Set STEP ID':'数量集 STEP ID',en?'Quantity STEP ID':'数量 STEP ID',
     en?'Source value':'原始值', en?'Source unit':'原始单位', en?'Unit source':'单位来源', en?'SI factor':'换算系数',
-    name+' ('+unit+')',en?'Status':'状态']);
+    name+' ('+unit+')',en?'Status':'状态', 'IFC GlobalId', en ? 'GlobalId status' : 'GlobalId 状态']);
   for (const row of rows) for (const id of row.componentIds) {
     const conflicts = field.conflicts.get(id);
     for (const q of conflicts ?? [field.values.get(id)]) {
       lines.push([id,q?.setId ?? null,q?.quantityId ?? null,q?.rawValue ?? null,q?.sourceUnit ?? null,
-        q?.unitSource ?? null,q?.factorToSI ?? null,q?.value ?? null,conflicts ? 'conflict' : q?.status ?? 'missing']);
+        q?.unitSource ?? null,q?.factorToSI ?? null,q?.value ?? null,conflicts ? 'conflict' : q?.status ?? 'missing', ...identity([id])]);
     }
   }
   return '\ufeff' + lines.map(line => line.map(csvCell).join(',')).join('\r\n') + '\r\n';
@@ -355,7 +412,9 @@ export function quantityCsv(rows: readonly QuantityRow[], context: QuantityCsvCo
       ? [`${names[key]} available`, `${names[key]} missing`, `${names[key]} invalid`, `${names[key]} unavailable`, `${names[key]} sum overflow`]
       : [`${names[key]}有效数`, `${names[key]}缺失数`, `${names[key]}无效数`, `${names[key]}读取失败数`, `${names[key]}合计溢出`]));
   }
-  const lines: (string | number | null)[][] = [...metadata, [], head];
+  const identity = globalIdColumns(context);
+  head.push('IFC GlobalId', english ? 'GlobalId status' : 'GlobalId 状态');
+  const lines: (string | number | null)[][] = [...metadata, ...provenance(context), [], head];
   for (const item of rows) {
     const line: (string | number | null)[] = [item.key, item.label, item.category, item.level, item.count, item.recordCount, item.duplicateSources,
       item.componentIds.join('\n'), JSON.stringify(item.sources)];
@@ -363,6 +422,7 @@ export function quantityCsv(rows: readonly QuantityRow[], context: QuantityCsvCo
       const metric = item.metrics[key];
       line.push(metric.value, metric.available, metric.missing, metric.invalid, metric.unavailable, metric.overflow ? (english ? 'Yes' : '是') : '');
     }
+    line.push(...identity(item.componentIds));
     lines.push(line);
   }
   return '\ufeff' + lines.map(line => line.map(csvCell).join(',')).join('\r\n') + '\r\n';

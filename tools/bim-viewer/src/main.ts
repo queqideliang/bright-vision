@@ -259,6 +259,9 @@ const vimExport = new VimExportUI($<HTMLButtonElement>('vim-export-button'), () 
 const formatExport = new FormatExportUI($<HTMLButtonElement>('format-export-button'), () => loading ? null : exportModel);
 let currentLocalFile: File | null = null;
 const quantityPanel = new QuantityPanel($('quantity-controls'), () => ({
+    file: currentLocalFile,
+    projectGlobalId: model?.source?.format === 'IFC' && typeof model.source.projectGlobalId === 'string'
+        ? model.source.projectGlobalId : undefined,
     modelName: model?.name ?? '', all: model?.components ?? [], filtered: allFiltered,
     ifcSource: model?.source?.format === 'IFC',
     quantitySnapshotsExported: model?.source?.exportOptions?.quantitySnapshot,
@@ -268,7 +271,7 @@ const quantityPanel = new QuantityPanel($('quantity-controls'), () => ({
         $<HTMLSelectElement>('category-filter').value || tr('全部类别'),
         $<HTMLInputElement>('search').value ? tr('搜索：{0}', { '0': $<HTMLInputElement>('search').value }) : '',
     ].filter(Boolean).join(' · '),
-    filtering,
+    filtering: filtering || loading,
 }), ids => { selectMany(ids); viewer.focusSelection(); }, notify);
 function renderQuantities() { if (model && activeTool === 'quantity') quantityPanel.refresh(); }
 const assistantPanel = new AssistantPanel($('assistant-controls'), {

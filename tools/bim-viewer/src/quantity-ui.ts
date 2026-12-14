@@ -1,10 +1,12 @@
 import type { BimComponent } from './model.ts';
-import { createQuantityIndex, indexIfcFields, ifcFieldTotal, ifcFieldCsv, quantityCsv, QUANTITY_KEYS, spreadsheetText } from './quantities.ts';
+import { createQuantityIndex, indexIfcFields, ifcFieldTotal, ifcFieldCsv, quantityCsv, quantityFileRevision, QUANTITY_KEYS, spreadsheetText } from './quantities.ts';
 import type { IfcQuantityField, QuantityIndex, QuantityRow, QuantityMode } from './quantities.ts';
 import { getLanguage, locale, tr } from './i18n.ts';
 import './quantity-ui.css';
 
 export interface QuantityContext {
+  file: File | null;
+  projectGlobalId?: string;
   modelName: string;
   ifcSource?: boolean;
   quantitySnapshotsExported?: boolean;
@@ -37,6 +39,7 @@ export class QuantityPanel {
   private readonly fieldSelect: HTMLSelectElement;
   private ifcFields = new Map<string, IfcQuantityField>();
   private readonly exportButton: HTMLButtonElement;
+  private exporting = false;
   private readonly copyButton: HTMLButtonElement;
   private readonly previous: HTMLButtonElement;
   private readonly next: HTMLButtonElement;
@@ -136,8 +139,8 @@ export class QuantityPanel {
     this.previous.textContent = tr('上一页');
     this.next.textContent = tr('下一页');
     this.root.setAttribute('aria-busy', String(context.filtering));
-    this.exportButton.disabled = !this.rows.length || context.filtering;
-    this.copyButton.disabled = this.exportButton.disabled;
+    this.copyButton.disabled = !this.rows.length || context.filtering;
+    this.exportButton.disabled = this.copyButton.disabled || this.exporting;
     this.find('quantity-range').textContent = context.filtering ? tr('正在更新筛选结果，请稍候…')
       : tr('范围：{0}。显示操作不裁剪计量几何；“当前选择”随选中对象变化。', { '0': this.scopeLabel(context) });
     const summary = this.summary!;
@@ -146,9 +149,17 @@ export class QuantityPanel {
       '2': summary.duplicateSources.toLocaleString(locale()),
     });
     const totals = this.find('quantity-totals');
+    if (context.ifcSource) {
+      const elements = components.filter(c => c.ifcIsElement).length;
+      const spatial = components.filter(c => !c.ifcIsElement && /^Ifc(?:Site|Building|BuildingStorey|Space|SpatialZone|ExternalSpatialElement|Facility|FacilityPart)$/iu.test(c.category)).length;
+      const other = components.length - elements - spatial;
+      this.find('quantity-coverage').textContent += language === 'en'
+        ? ' · Elements ' + elements + ' / Spatial ' + spatial + ' / Other ' + other
+        : ' · 实体 ' + elements + ' / 空间 ' + spatial + ' / 其他 ' + other;
+    }
     totals.replaceChildren();
     const field = this.ifcFields.get(this.fieldSelect.value);
-    for (const key of field ? [field.definition.metric] : QUANTITY_KEYS) {
+    for (const key of field ? [field.definition.metric] : context.ifcSource ? [] : QUANTITY_KEYS) {
       const metric = field ? ifcFieldTotal(field, summary.componentIds) : summary.metrics[key];
       const block = text('div', '', 'quantity-total');
       block.dataset.metric = key;
@@ -203,7 +214,8 @@ export class QuantityPanel {
       const th = text('th', tr(label)); th.setAttribute('scope', 'col'); header.append(th);
     }
     const field = this.ifcFields.get(this.fieldSelect.value);
-    for (const key of field ? [field.definition.metric] : QUANTITY_KEYS) {
+    const keys = field ? [field.definition.metric] : this.getContext().ifcSource ? [] : QUANTITY_KEYS;
+    for (const key of keys) {
       const th = text('th', `${field?.definition.name ?? tr(labels[key])} (${units[key]})`); th.setAttribute('scope', 'col'); header.append(th);
     }
     if (field) header.append(text('th', tr('有效 / 构件数')));
@@ -223,7 +235,7 @@ export class QuantityPanel {
       nameCell.append(button);
       if (row.duplicateSources) nameCell.append(text('small', tr('已合并 {0} 条重复记录', { '0': row.duplicateSources }), 'quantity-duplicate'));
       line.append(nameCell, text('td', row.category), text('td', row.level), text('td', row.count.toLocaleString(locale())));
-      for (const key of field ? [field.definition.metric] : QUANTITY_KEYS) {
+      for (const key of keys) {
         const total = field ? ifcFieldTotal(field, row.componentIds) : row.metrics[key];
         const cell = text('td', this.value(total.value), 'quantity-number');
         cell.dataset.metric = key;
@@ -267,15 +279,43 @@ export class QuantityPanel {
     }
   }
 
-  private download(): void {
+  private async download(): Promise<void> {
     const context = this.getContext();
-    if (context.filtering) return;
+    if (this.exporting || context.filtering) return;
     this.refresh();
     if (!this.rows.length) return;
+    this.exporting = true;
+    this.exportButton.disabled = true;
     try {
-      const exportContext = { language: getLanguage(), modelName: context.modelName,
-        scope: this.scopeLabel(context), mode: this.mode.value as QuantityMode, quantitySnapshotsExported: context.quantitySnapshotsExported, ifcSource: context.ifcSource };
-      const field = this.ifcFields.get(this.fieldSelect.value);
+      const language = getLanguage();
+      const mode = this.mode.value as QuantityMode;
+      const scope = this.scopeLabel(context);
+      const fieldId = this.fieldSelect.value;
+      const ids = this.selectedComponents(context).map(component => component.id);
+      let revision: string | undefined;
+      if (context.file) {
+        this.notify(language === 'en' ? 'Verifying model digest…' : '正在核对模型摘要…');
+        revision = await quantityFileRevision(context.file);
+        const latest = this.getContext();
+        const selected = this.selectedComponents(latest);
+        if (context.file !== latest.file || context.all !== latest.all || latest.filtering || language !== getLanguage()
+            || scope !== this.scopeLabel(latest) || mode !== this.mode.value || fieldId !== this.fieldSelect.value
+            || selected.length !== ids.length || selected.some((component, i) => component.id !== ids[i])) {
+          this.notify(getLanguage() === 'en' ? 'Model or scope changed. Export again.' : '模型或统计范围已变化，请重新导出。');
+          return;
+        }
+      }
+      const globalIds = new Map<string, string>();
+      if (context.ifcSource) {
+        for (const component of context.all) {
+          const value = component.properties.IFC?.GlobalId;
+          if (typeof value === 'string' && value) globalIds.set(component.id, value);
+        }
+      }
+      const exportContext = { language, modelName: context.modelName, globalIds, revision,
+        fileName: context.file?.name, projectGlobalId: context.projectGlobalId,
+        scope, mode, quantitySnapshotsExported: context.quantitySnapshotsExported, ifcSource: context.ifcSource };
+      const field = this.ifcFields.get(fieldId);
       const csv = field ? ifcFieldCsv(this.rows, this.summary!, field, exportContext) : quantityCsv(this.rows, exportContext);
       const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
       const link = document.createElement('a');
@@ -285,6 +325,9 @@ export class QuantityPanel {
       this.notify(tr('已导出当前范围的量表 CSV。'));
     } catch {
       this.notify(tr('量表导出未完成，请缩小筛选范围后重试。'));
+    } finally {
+      this.exporting = false;
+      this.exportButton.disabled = !this.rows.length || this.getContext().filtering;
     }
   }
 

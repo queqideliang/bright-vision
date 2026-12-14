@@ -11,6 +11,7 @@ try {
 }
 
 const packages = [
+  { name: '@noble/hashes', license: 'LICENSE' },
   { name: 'three', license: 'LICENSE' },
   { name: 'fflate', license: 'LICENSE' },
   { name: 'vite', license: 'LICENSE.md' },
@@ -30,6 +31,6 @@ await writeFile(path.join(root, 'dist', 'wasm', 'web-ifc.wasm'), await readFile(
 await writeFile(path.join(output, 'THIRD-PARTY-NOTICES.md'), notice);
 await writeFile(path.join(output, 'LICENSE'), productLicense);
 await writeFile(path.join(output, 'NOTICE'), companyNotice);
-for (const { name, text } of contents) await writeFile(path.join(output, `${name}-LICENSE.txt`), text);
+for (const { name, text } of contents) await writeFile(path.join(output, `${name.replace('/', '-')}-LICENSE.txt`), text);
 await writeFile(path.join(output, 'versions.json'), JSON.stringify(Object.fromEntries(contents.map(({ name, version }) => [name, version])), null, 2) + '\n');
 console.log(`已保留 ${contents.length} 个 Web 构建组件的原始许可文本。`);

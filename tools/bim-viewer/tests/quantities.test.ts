@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { strToU8, zipSync } from 'fflate';
 import type { BimComponent } from '../src/model.ts';
@@ -7,6 +8,7 @@ import { ImportMemoryBudget, MODEL_LIMITS } from '../src/import/capacity.ts';
 import { SharedJson } from '../src/import/shared-json.ts';
 import {
   buildQuantityRows, createQuantityIndex, parseQuantitySnapshot, quantityCsv, summarizeQuantities,
+  ifcFieldCsv, indexIfcFields, quantityFileRevision,
   type QuantitySnapshot,
 } from '../src/quantities.ts';
 
@@ -297,6 +299,48 @@ test('CSV preserves precision, SI units, provenance and availability in both lan
   assert.match(chinese, /体积 \(m3\)/u); assert.match(chinese, /当前选择/u); assert.match(chinese, /体积有效数/u);
   const absent = quantityCsv(buildQuantityRows([component('old')], 'component'), { language: 'zh', modelName: '', scope: '全部' });
   assert.doesNotMatch(absent, /undefined|NaN|Infinity/u);
+});
+
+test('CSV binds a revision to source bytes, including files with identical names and lengths', async () => {
+  const bytes = new Uint8Array(150_000).fill(42);
+  const before = new File([bytes], 'revision.zip');
+  const expected = 'sha256:' + createHash('sha256').update(bytes).digest('hex');
+  bytes[bytes.length - 1] = 43;
+  assert.equal(await quantityFileRevision(before), expected);
+  assert.notEqual(await quantityFileRevision(new File([bytes], before.name)), expected);
+  const rows = buildQuantityRows([component('source', snapshot())], 'component');
+  const context = { language: 'en' as const, modelName: 'Example', fileName: '=rename.zip', scope: 'All' };
+  const csv = quantityCsv(rows, { ...context, revision: expected });
+  assert.ok(csv.includes('"Model revision","' + expected + '"'));
+  assert.ok(csv.includes('"Source file","\'=rename.zip"'));
+  assert.match(csv, /"—","not-provided"/u);
+  assert.match(csv, /"Exported \(UTC\)","\d{4}-\d\d-\d\dT[^"]+Z"/u);
+  assert.match(quantityCsv(rows, { ...context, revision: 'unverified' }), /"Model revision","No verified digest"/u);
+});
+
+test('IFC counts and field details flag hidden duplicates and preserve grouped identity order', () => {
+  const q = { group: 'Qto_WallBaseQuantities', name: 'Length', metric: 'length' as const,
+    status: 'available' as const, value: 4, setId: 47, quantityId: 45, rawValue: 4000 };
+  const components = [
+    component('30', undefined, { ifcQuantities: [q, { ...q, quantityId: 46, value: 7 }] }),
+    component('31'), component('32'), component('33'),
+  ];
+  const rows = buildQuantityRows(components, 'category');
+  const duplicate = '0000000000000000000003', unique = '0000000000000000000004';
+  const context = { language: 'zh' as const, ifcSource: true, scope: '当前选择', modelName: '示例',
+    globalIds: new Map([['30', duplicate], ['hidden', duplicate], ['31', unique], ['33', 'bad\nvalue']]),
+    revision: 'sha256:' + 'a'.repeat(64), projectGlobalId: '0000000000000000000001' };
+  const counts = quantityCsv(rows, context);
+  const field = [...indexIfcFields(components).values()][0]!;
+  const details = ifcFieldCsv(rows, summarizeQuantities(components), field, context);
+  for (const csv of [counts, details]) {
+    assert.ok(csv.includes('"模型版本摘要","' + context.revision + '"'));
+    assert.ok(csv.includes('"IfcProject.GlobalId","' + context.projectGlobalId + '"'));
+    assert.ok(csv.includes('"IFC GlobalId","GlobalId 状态"'));
+    assert.ok(csv.includes('"' + duplicate + '\n' + unique + '\n—\nbad value","duplicate\nunique\nmissing\ninvalid"'));
+  }
+  assert.equal(details.split('"conflict","' + duplicate + '","duplicate"').length - 1, 2);
+  assert.ok(details.includes('"missing","' + unique + '","unique"'));
 });
 
 test('CSV quoting handles commas, quotes, newlines and formula injection in every untrusted text column', () => {

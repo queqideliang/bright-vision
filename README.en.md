@@ -4,6 +4,10 @@
 
 Open a local IFC or a Revit-exported BV ZIP to inspect geometry, select elements, read properties, measure and section the model. The community tools run on your device. The hosted workbench also provides optional account-based project services and Copilot.
 
+[AI Learning Center and hardware forum](https://bim-ai.netlify.app/learn/index.html) · [Customer demo](https://bim-ai.netlify.app/learn/showcase.html). These pages are in Chinese. Progress and posts stay in your current browser.
+
+Build the Viewer from the current main branch to export quantity CSV files with a **SHA-256 digest** of the local IFC or BV ZIP. IFC exports also identify GlobalIds that occur more than once anywhere in the model. Check individual release notes for features in older downloads.
+
 | Download | Version and scope |
 | --- | --- |
 | [Standalone browser Viewer](https://github.com/queqideliang/bright-vision/releases) | Extract the entire Web Viewer ZIP and follow the included startup instructions. |

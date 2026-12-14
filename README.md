@@ -5,6 +5,7 @@
 BRIGHT VISION 是面向建筑与工程交付的开源社区 BIM 工具集，包含 **Revit 导出与计量插件（BV）** 与 **独立本地 BIM 查看器**。模型作者可在 Revit 中导出离线模型包（BV ZIP），接收方无需安装 Revit 即可在桌面端或浏览器查看三维模型、核对属性、筛选剖切、检查交付缺项及导出原始量表；查看器也可直接打开标准 IFC2x3 / IFC4 文件（不能直接读取 RVT 源文件）。
 
 - **在线工作台**　[打开自己的 IFC 或 BV ZIP](https://bim-ai.netlify.app/workbench) · [体验幼儿园和 Copilot](https://bim-ai.netlify.app/workbench?demo=kindergarten&tool=copilot) · [下载独立浏览器 Viewer](https://github.com/queqideliang/bright-vision/releases)
+- **学习与演示**　[AI 学习中心与硬件学习论坛](https://bim-ai.netlify.app/learn/index.html) · [客户演示](https://bim-ai.netlify.app/learn/showcase.html)。学习进度和帖子仅保存在当前浏览器。
 - **完整产品说明与使用边界**：[产品说明书（公开版）](PRODUCT_GUIDE.md) · [Revit 插件功能指南](tools/bright-revit-exporter/USER_GUIDE.md)
 
 ## 最新版本下载
@@ -17,6 +18,8 @@ BRIGHT VISION 是面向建筑与工程交付的开源社区 BIM 工具集，包�
 在 Revit 内导出 BV ZIP 或 SCV，只需安装独立插件。还要在桌面看模，或希望把已有 BV ZIP 转成 SCV，可直接选择查看器。在安装了 Revit 的电脑上，查看器的“Revit插件 → 安装 / 修复插件”可以为当前 Windows 账户注册随包插件。两个安装包均为开发预览，下载后可使用对应发行页中的 `SHA256SUMS.txt` 核对文件。
 
 ## 本地工程量和版本复核
+
+从当前主分支构建查看器后，导出本机 IFC 或 BV ZIP 的量表时，可用 **SHA-256 摘要** 核对源文件版本。IFC 表格还列出构件 GlobalId 和它在整个模型中的唯一性。已发布的安装包和 ZIP 功能以各自发行说明为准。
 
 打开 IFC 或 BV ZIP 后，进入「工程量」，选择来源字段，核对单位、有效构件数与缺失项，再按类别、楼层或构件导出当前范围的 CSV。同一项目的两份 IFC 可以在「版本对比」中选择旧版与新版，按变化筛选并定位到对应版本。工具比较已读取的属性和原始工程量，几何变化另行核查。[操作说明](PRODUCT_GUIDE.md) · [发行附件](https://github.com/queqideliang/bright-vision/releases)
 

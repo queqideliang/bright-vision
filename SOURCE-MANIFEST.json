@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedUtc": "2026-12-10T12:11:57.821Z",
+  "generatedUtc": "2026-12-14T02:32:42.263Z",
   "repository": "queqideliang/bright-vision",
   "releases": {
     "revit": "1.15.7",
@@ -50,8 +50,8 @@
     },
     {
       "path": "tools/bim-viewer/THIRD-PARTY-NOTICES.md",
-      "bytes": 2535,
-      "sha256": "6dbf6f6d45011c9268b3d49c82ce887ba1b3b07ac7edc725d5ddee75a4c14c19"
+      "bytes": 2664,
+      "sha256": "87afc0c9b707de006020c5312f219e1cfc8dbfcab679d2287ab7beb5b9ef46bc"
     },
     {
       "path": "tools/bim-viewer/electron-builder.release.cjs",
@@ -155,18 +155,18 @@
     },
     {
       "path": "tools/bim-viewer/package-lock.json",
-      "bytes": 155456,
-      "sha256": "bdbfaffc4d843157557bac5a43e87f1708c12ec960746262038dc5a7985ee39f"
+      "bytes": 155471,
+      "sha256": "e2037a2fc01e0f97fd80720f8229406bf48cf4e4d83bec88ce066ff620b05e12"
     },
     {
       "path": "tools/bim-viewer/package.json",
-      "bytes": 3838,
-      "sha256": "e4ba1e06f078a4b558b6a6ac337ae6966a2a16f2640c05ce409536127b4e3d5f"
+      "bytes": 3868,
+      "sha256": "9d4f9c815f2914985ae2ab897a4e1ebdc1e9473501ec3183eae659bacd6a32fc"
     },
     {
       "path": "tools/bim-viewer/scripts/background-smoke.mjs",
-      "bytes": 10983,
-      "sha256": "1b8cda44b664f8541ba01389aa9964f601a87d9b27cf992f841511cc36fa0a13"
+      "bytes": 12397,
+      "sha256": "447cb301e56767f395cc4285e3d4f94f09fdf6d03737cba60591fb0386433ddd"
     },
     {
       "path": "tools/bim-viewer/scripts/benchmark-geometry-transport.mjs",
@@ -210,8 +210,8 @@
     },
     {
       "path": "tools/bim-viewer/scripts/copy-notices.mjs",
-      "bytes": 1972,
-      "sha256": "1db8e019e80e5fa198773eceb3addc5ca0ffe878df1603d554877bf5b234e0c1"
+      "bytes": 2039,
+      "sha256": "c26334ff26d2a56aafb8c61c843ecb8b9c37794285c81b9c5f020358d542b037"
     },
     {
       "path": "tools/bim-viewer/scripts/diagnose-imports.mjs",
@@ -460,8 +460,8 @@
     },
     {
       "path": "tools/bim-viewer/src/main.ts",
-      "bytes": 105909,
-      "sha256": "102311259ef96085abfd0b4494b810714979b50e5d790300d2735d1721e29f58"
+      "bytes": 106116,
+      "sha256": "4efbe226b0050267103e3058e977e9fc8fb7a6762748569b6ad2334719a47520"
     },
     {
       "path": "tools/bim-viewer/src/model-assistant.ts",
@@ -505,8 +505,8 @@
     },
     {
       "path": "tools/bim-viewer/src/quantities.ts",
-      "bytes": 20378,
-      "sha256": "40a0657ee9b74d9c8ee80702579f7d8fd8fda216c90f2c0fca99cfabfdf38266"
+      "bytes": 23456,
+      "sha256": "8ebfa898b42e6908ca2c1c33e8da21c50eb0943a7ce69c1a02ddd790709d13a5"
     },
     {
       "path": "tools/bim-viewer/src/quantity-ui.css",
@@ -515,8 +515,8 @@
     },
     {
       "path": "tools/bim-viewer/src/quantity-ui.ts",
-      "bytes": 17166,
-      "sha256": "02a05dd09dc0c1349b17607bc805b3f0d9e255dad8b8f765260d4f2ff1dcda6b"
+      "bytes": 19574,
+      "sha256": "a915e5ab3c05c8e7745af0f25d424c95baa11e13a2694494b29dff812b3f15d3"
     },
     {
       "path": "tools/bim-viewer/src/review-ui.ts",
@@ -730,8 +730,8 @@
     },
     {
       "path": "tools/bim-viewer/tests/background-features.mjs",
-      "bytes": 14803,
-      "sha256": "a9cae8fc76a17ad1b6365280b6a29f96d9d8599f2f0f271c0abbbccf901db542"
+      "bytes": 14812,
+      "sha256": "535f6c2640f254ed50b73cea22ff3028e7580702dca6c8f2ab54f547d1ec107c"
     },
     {
       "path": "tools/bim-viewer/tests/binary-converter.test.py",
@@ -950,8 +950,8 @@
     },
     {
       "path": "tools/bim-viewer/tests/quantities.test.ts",
-      "bytes": 22617,
-      "sha256": "921e733f8a93dc4b334122941c7c92301fbf69d6248f4c199d5b6f43a93fa881"
+      "bytes": 25464,
+      "sha256": "6fea636a574ec0d432410d4c2ce5739f3a02780e09818fc98fea2d38c6963632"
     },
     {
       "path": "tools/bim-viewer/tests/quantity-browser-smoke.mjs",
@@ -2497,8 +2497,8 @@
     },
     {
       "path": "THIRD-PARTY-NOTICES.md",
-      "bytes": 2535,
-      "sha256": "6dbf6f6d45011c9268b3d49c82ce887ba1b3b07ac7edc725d5ddee75a4c14c19"
+      "bytes": 2664,
+      "sha256": "87afc0c9b707de006020c5312f219e1cfc8dbfcab679d2287ab7beb5b9ef46bc"
     }
   ],
   "publicMetadataFiles": [
@@ -2534,23 +2534,23 @@
     },
     {
       "path": "PRODUCT_GUIDE.en.md",
-      "bytes": 1844,
-      "sha256": "5aaec017e281749d1c7334bd26fde38daa0a9499bf01c9df8d1e9c6bdf1ace66"
+      "bytes": 2861,
+      "sha256": "20a14aeb7d51708b18a3fbff8bad907a9206a54872ac048a4789f27583b863fd"
     },
     {
       "path": "PRODUCT_GUIDE.md",
-      "bytes": 11994,
-      "sha256": "241111d330e3b2c38e1dc341ba6101f4608a464e02707aa9b099014ab8bd7cf9"
+      "bytes": 13134,
+      "sha256": "352dd19d5e011e142ca760a850c51b9a368cfe8b9c171d77a91fdce21c21eec2"
     },
     {
       "path": "README.en.md",
-      "bytes": 1582,
-      "sha256": "978eb62606d25e9a7e9b4ce1b5c67c877c7c3a1a4ce2b88967390da975b292c7"
+      "bytes": 2092,
+      "sha256": "9b862269db47fffda873945e76ea3e7d6edef571900c11295cd747c33edc9e12"
     },
     {
       "path": "README.md",
-      "bytes": 8450,
-      "sha256": "62199b5c8cec5ecb95f8d4ce07d52ac140344bd14e45c2d7495b03cceccad6fe"
+      "bytes": 8951,
+      "sha256": "7352c61918e49e1957c90844923ccf1e4fac1a064ef4b1aad314489ff1bfadf4"
     },
     {
       "path": "SECURITY.md",

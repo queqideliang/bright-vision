@@ -73,9 +73,9 @@ export async function exerciseNavigationAndAssistant({ page, check, demo, canvas
     await expectMode('orbit');
     assert.equal(await viewport.getAttribute('data-navigation-active'), 'false');
   });
-  await check('walk mode places and renders the person, and supports forward movement', async () => {
+  await check('third-person walk places and renders the person, and supports forward movement', async () => {
     await page.locator('#fit-all').click();
-    await mode.selectOption('walk');
+    await mode.selectOption('third');
     await expectMode('walk');
     if (await viewport.getAttribute('data-navigation-needs-ground-placement') === 'true') {
       // Test only exported floor surfaces in the synthetic demo. No phantom

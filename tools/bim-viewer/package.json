@@ -23,6 +23,7 @@
     "convert:model": "node --experimental-strip-types scripts/convert-model.mjs"
   },
   "dependencies": {
+    "@noble/hashes": "1.8.0",
     "fflate": "0.8.3",
     "three": "0.186.1",
     "web-ifc": "0.0.79"

@@ -8,6 +8,7 @@ change ownership of these components.
 | --- | --- | --- | --- |
 | Three.js | WebGL rendering and OrbitControls | MIT | https://github.com/mrdoob/three.js |
 | fflate | Local ZIP decoding | MIT | https://github.com/101arrowz/fflate |
+| @noble/hashes | Streaming SHA-256 for model revision checks | MIT | https://github.com/paulmillr/noble-hashes |
 | web-ifc 0.0.79 | IFC geometry and property parsing (unmodified library and WASM) | MPL-2.0 | https://github.com/ThatOpen/engine_web-ifc/tree/0.0.79 |
 | Vite | Web build and module-preload runtime | MIT | https://github.com/vitejs/vite |
 | Electron | Packaged Windows runtime | MIT, with Chromium and other third-party notices | https://github.com/electron/electron |
@@ -16,7 +17,7 @@ change ownership of these components.
 | Playwright | Development browser verification | Apache-2.0 | https://github.com/microsoft/playwright |
 
 Exact installed versions are pinned in `package-lock.json`. The build's
-`scripts/copy-notices.mjs` copies the original Three.js, fflate, and Vite license
+`scripts/copy-notices.mjs` copies the original Three.js, fflate, @noble/hashes and Vite license
 files from installed packages into `dist/licenses/`, together with a version
 manifest. Distribute that directory with the Web build. Do not replace the
 original license files with this summary.

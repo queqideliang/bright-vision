@@ -34,7 +34,7 @@ const report = {
   nativeDesktopInput: false,
   electronStarted: false,
   revitStarted: false,
-  modelSource: baselineOnly ? 'Built-in four-component synthetic demo only; no customer model' : 'Built-in demo and adversarial one-component synthetic ZIP; no customer model',
+  modelSource: baselineOnly ? 'Built-in four-component synthetic demo only; no customer model' : 'Built-in demo, synthetic ZIP and synthetic IFC; no customer model',
   builtIndexSha256: createHash('sha256').update(builtIndex).digest('hex'),
   ignoredElectronEnvironment: ['BIM_TEST_ELECTRON', 'BIM_TEST_PACKAGED', 'BIM_TEST_USER_DATA'].filter(key => !!process.env[key]),
   checks: [],
@@ -170,6 +170,28 @@ try {
     // as verification of new navigation / assistant features.
     const { exerciseNavigationAndAssistant } = await import('../tests/background-features.mjs');
     await exerciseNavigationAndAssistant({ page, check, demo, canvasImage, viewportClick, settle, runDirectory });
+    await check('IFC quantity downloads match the exact local revision and component IDs', async () => {
+      await page.locator('#close-model').click();
+      await page.locator('#welcome').waitFor({ state: 'visible' });
+      const name = 'ifc-small-mm.ifc';
+      const buffer = await readFile(path.join(viewerRoot, 'tests', 'fixtures', name));
+      const digest = 'sha256:' + createHash('sha256').update(buffer).digest('hex');
+      await page.locator('#file-input').setInputFiles({ name, mimeType: 'application/octet-stream', buffer });
+      await page.locator('#load-overlay').waitFor({ state: 'hidden' });
+      await page.waitForFunction(() => document.querySelector('#component-count')?.textContent === '4');
+      await page.locator('#quantity-tool').click();
+      for (const index of [0, 1]) {
+        await page.locator('#quantity-ifc-field').selectOption({ index });
+        const event = page.waitForEvent('download');
+        await page.locator('#quantity-export').click();
+        const download = await event;
+        const csv = await readFile(await download.path(), 'utf8');
+        assert.ok(csv.includes('"' + name + '"') && csv.includes('"' + digest + '"'));
+        assert.ok(csv.includes('"IfcProject.GlobalId","0000000000000000000001"'));
+        assert.ok(csv.includes('"0000000000000000000003","unique"'));
+        assert.equal(csv.includes('IfcElementQuantity'), index === 1);
+      }
+    });
   }
   await check('model closes without leaving stale geometry or duplicated canvas', async () => {
     await page.locator('#close-model').click();
